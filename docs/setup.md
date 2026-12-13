@@ -4,51 +4,70 @@ PlastiSight runs on three machines. Use the same repository and configs on all o
 
 | Machine | Use it for |
 |---|---|
-| Windows 10 PC, RTX 2060 6 GB, 16 GB RAM (WSL2 Ubuntu) | Training the detector and logo model, full evaluation runs |
+| Windows 10 PC, RTX 2060 6 GB, 16 GB RAM (native Windows) | Training the detector and logo model, full evaluation runs |
 | MacBook M3, 8 GB | Writing code, running tests, the dashboard, small inference checks |
 | Google Colab (free) | Backup only, for runs that do not fit in 6 GB of VRAM |
 
-## 1. Windows PC: WSL2 with GPU
+## 1. Windows 10 PC (native Windows, no WSL)
 
-1. Check your Windows version: press `Win+R`, type `winver`. GPU support in WSL2 needs
-   Windows 10 **21H2 or newer** (build 19044+). Update Windows if it is older.
-2. Install or update the normal **NVIDIA Game Ready or Studio driver for Windows**. Do not install
-   any NVIDIA driver inside Ubuntu; WSL2 uses the Windows driver.
-3. In PowerShell (as Administrator):
+See decision D011 in `docs/decisions.md` for why we use native Windows. All commands below are for
+**PowerShell**.
+
+1. **NVIDIA driver:** install the latest Game Ready or Studio driver for the RTX 2060 from
+   nvidia.com. You do not need to install the CUDA Toolkit separately; the PyTorch wheels include
+   the CUDA libraries they need. Check with:
    ```powershell
-   wsl --install -d Ubuntu-22.04
-   wsl --update
-   ```
-   Restart if asked, then open "Ubuntu 22.04" from the Start menu and create a user.
-4. Inside Ubuntu, check the GPU is visible:
-   ```bash
    nvidia-smi
    ```
-   You should see the RTX 2060. If not, update the Windows driver and run `wsl --update` again.
-5. Install Python 3.11 and git:
-   ```bash
-   sudo apt update
-   sudo apt install -y software-properties-common git
-   sudo add-apt-repository -y ppa:deadsnakes/ppa
-   sudo apt install -y python3.11 python3.11-venv python3.11-dev
+2. **Python 3.11:** download the Windows installer (64-bit) for the latest Python 3.11 release from
+   python.org. In the installer tick **"Add python.exe to PATH"** and click
+   **"Disable path length limit"** at the end. Check with:
+   ```powershell
+   py -3.11 --version
    ```
-6. Clone **inside the Linux filesystem** (not under `/mnt/c/`), because reading many images from
-   the Windows drive through WSL is much slower:
-   ```bash
-   cd ~
+3. **Git for Windows** from git-scm.com (defaults are fine). Then tell git not to change line
+   endings in this repo's files:
+   ```powershell
+   git config --global core.autocrlf false
+   ```
+4. **Allow the venv activation script** (one time):
+   ```powershell
+   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+   ```
+5. **Clone and create the virtual environment.** Use a short path without spaces, for example
+   `C:\fyp`, because some ML tools have trouble with long paths or spaces (OneDrive folders such as
+   Desktop or Documents can also slow down reading many images, so avoid them):
+   ```powershell
+   mkdir C:\fyp; cd C:\fyp
    git clone https://github.com/kus4l/plastisight.git
    cd plastisight
-   python3.11 -m venv .venv
-   source .venv/bin/activate
-   pip install --upgrade pip
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
    ```
-7. Install PyTorch with CUDA. Go to https://pytorch.org/get-started/locally/, choose
-   *Stable · Linux · Pip · Python · CUDA 12.x*, and run the command it shows. Then:
-   ```bash
+6. **PyTorch with CUDA:** go to https://pytorch.org/get-started/locally/, choose
+   *Stable · Windows · Pip · Python · CUDA 12.x*, and run the command it shows. Then:
+   ```powershell
    pip install -e ".[dev,ml]"
    python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
    ```
    This should print `True NVIDIA GeForce RTX 2060`.
+7. **Every new PowerShell window:** `cd C:\fyp\plastisight` then `.\.venv\Scripts\Activate.ps1`.
+
+### Windows notes
+
+- **Data loading workers.** Windows starts worker processes more slowly than Linux, and too many
+  workers can use up the 16 GB of RAM. `num_workers` in `configs/base.yaml` is set to 2 for this
+  reason; try 4 if training looks CPU-bound (GPU use in `nvidia-smi` stays low).
+- **Script entry points.** On Windows each worker process re-imports the script, so every script
+  in `scripts/` keeps its code inside `if __name__ == "__main__":`. A unit test checks this.
+- **Paths.** The code uses `pathlib` everywhere, so `data/taco` works on Windows. In configs and
+  command-line overrides, write Windows paths with forward slashes, for example
+  `paths.data_dir=D:/plastisight-data`; backslashes also work but are easier to get wrong.
+- **OCR.** EasyOCR installs with pip on Windows. PaddleOCR also has Windows wheels, but its GPU
+  build is fussier on Windows, so in Step 5 we will compare both on CPU first.
+- **WSL2 (optional).** If something Linux-only ever blocks you, WSL2 with Ubuntu is still a
+  fallback; the repo and configs work unchanged there.
 
 ## 2. MacBook M3
 

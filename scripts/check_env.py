@@ -1,4 +1,4 @@
-"""Print what this machine can run. Use it after setup on each machine (PC/WSL2, Mac, Colab).
+"""Print what this machine can run. Use it after setup on each machine (Windows PC, Mac, Colab).
 
     python scripts/check_env.py
 

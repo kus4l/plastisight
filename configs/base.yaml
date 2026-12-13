@@ -11,6 +11,10 @@ deterministic: false
 # auto = CUDA GPU if present, else Apple GPU (MPS), else CPU.
 device: auto
 
+# Worker processes for loading images during training/evaluation. Kept low because the main
+# training PC runs native Windows (slower process start-up) with 16 GB RAM. See docs/setup.md.
+num_workers: 2
+
 # Relative paths are resolved from the repository root. data/, models/ and runs/ are gitignored.
 paths:
   data_dir: data
