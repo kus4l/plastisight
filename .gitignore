@@ -1,0 +1,40 @@
+# ---- Data, models and logos never go into git (rule 8: no trademark redistribution) ----
+data/*
+!data/README.md
+models/*
+!models/README.md
+# Run outputs are local; only the append-only experiment log is committed.
+runs/*
+!runs/README.md
+!runs/experiments.jsonl
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.faiss
+*.index
+*.db
+*.sqlite
+mlruns/
+# Reference logo gallery stays local
+gallery/
+logos/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+build/
+dist/
+
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
