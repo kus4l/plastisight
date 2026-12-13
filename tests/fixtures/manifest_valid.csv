@@ -1,0 +1,5 @@
+item_id,image_id,image_path,brand,parent_company,packaging_type,damage_level,capture_time,lat,lon,site,contributor_id,split,annotator_id,second_annotator_label,source
+item001,img001,dev/item001_a.jpg,brand_a,Company A,bottle,0,2026-12-01T09:30:00,6.927079,79.861244,site1,c01,train,a01,,dev
+item001,img002,dev/item001_b.jpg,brand_a,Company A,bottle,0,2026-12-01T09:31:00,6.927079,79.861244,site1,c01,train,a01,brand_a,dev
+item002,img003,dev/item002_a.jpg,brand_b,Company B,wrapper,2,,,,site2,c02,calib,a01,,dev
+item003,img004,dev/item003_a.jpg,unknown,,sachet,3,,,,,,test,a02,,dev

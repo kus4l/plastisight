@@ -112,3 +112,42 @@ new entry that refers to the old one.
   to 2 and every script has an `if __name__ == "__main__":` guard (checked by a test);
   (3) activation and path commands differ from Mac/Colab, which `docs/setup.md` covers.
   `.gitattributes` keeps LF line endings so files look the same on every machine.
+
+## D012 · 2026-12-13 · Manifest as a CSV file
+
+- **Decision:** Datasets are described by a CSV manifest, one row per photo, with the columns of
+  `ManifestRow`. Validation is in `src/plastisight/data/manifest.py`.
+- **Alternatives:** JSON Lines; a SQLite table; folder names as labels.
+- **Reason:** A CSV can be opened and edited in Excel or Google Sheets during field annotation,
+  diffs cleanly in git and needs no tools. Folder-name labels cannot hold damage level, location or
+  split. The validator reads Excel's UTF-8 BOM, so files saved on Windows work.
+
+## D013 · 2026-12-13 · Damage level as an ordinal 0-3 scale (provisional, open decision)
+
+- **Decision:** `damage_level` is an integer 0-3 (intact, light, moderate, severe) and is
+  required for `field` images. It is optional for public datasets, which have no such label.
+- **Alternatives:** Text labels only; a 0-1 continuous score; several separate damage attributes
+  (torn, faded, dirty, crushed).
+- **Reason:** An ordinal scale can be sorted and plotted ("accuracy falls as damage rises"), is
+  quick to annotate consistently, and maps directly to the per-damage breakdown in evaluation.
+  Names are kept alongside the numbers so reports stay readable. **Open:** the student will confirm
+  the scale and its descriptions before field annotation starts.
+
+## D014 · 2026-12-13 · Coordinates rounded to 3 decimals when loaded
+
+- **Decision:** `lat` and `lon` are rounded to 3 decimal places (about 110 m) as soon as a manifest
+  row is created, and must be given together or not at all.
+- **Alternatives:** Keep full GPS precision and round only on display; 2 decimals (about 1.1 km).
+- **Reason:** Privacy by default. Exact locations never enter the pipeline or the database. 3
+  decimals is still precise enough to map litter hotspots at site level.
+
+## D015 · 2026-12-13 · Validated, ranked brand-score lists in stream outputs
+
+- **Decision:** `TextResult` and `LogoResult` store brand scores as a list sorted best-first, with
+  one entry per brand. The model checks the order, the value range and (for logos) that the
+  stored margin equals top-1 minus top-2. `GateDecision` checks that the decision matches the set
+  size.
+- **Alternatives:** Unsorted dicts; leave consistency to each module.
+- **Reason:** Fusion, the gate and the dashboard all need the top candidates and the margin.
+  Enforcing these rules in the contract means a bug in one stage is caught where it happens, and
+  makes it impossible to record an `accept` with an ambiguous prediction set.

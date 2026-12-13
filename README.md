@@ -20,7 +20,7 @@ From one smartphone photo of a waste item, PlastiSight:
 | Step | Content | Status |
 |---|---|---|
 | 1 | Repo skeleton, configs, seeding, experiment log, docs | done |
-| 2 | Shared data contracts, manifest validator | not started |
+| 2 | Shared data contracts, manifest validator | done |
 | 3 | Reference and pre-training data (TACO, LogoDet-3K, dev set, splits, leakage test) | not started |
 | 4 | Item detector | not started |
 | 5 | Text stream (OCR) | not started |
@@ -62,6 +62,7 @@ python scripts/check_env.py
 ```
 configs/            YAML settings (all run settings live here)
 src/plastisight/    the package
+  contracts.py      shared data objects (see docs/data_contracts.md)
   config.py         YAML loading, merging, overrides
   seeds.py          fixed random seeds
   device.py         picks cuda / mps / cpu
