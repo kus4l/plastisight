@@ -22,7 +22,8 @@ HEADER = ",".join(COLUMNS)
 
 def write_csv(tmp_path, *lines, name="m.csv", header=HEADER, encoding="utf-8"):
     p = tmp_path / name
-    p.write_text("\n".join([header, *lines]) + "\n", encoding=encoding)
+    # newline="\n": write the same bytes on every OS (Windows would otherwise turn \n into \r\n).
+    p.write_text("\n".join([header, *lines]) + "\n", encoding=encoding, newline="\n")
     return p
 
 
@@ -144,11 +145,14 @@ def test_write_then_read_round_trip(tmp_path):
 
 
 def test_dataset_version_changes_with_content_not_line_endings(tmp_path):
-    a = write_csv(tmp_path, line(), name="m.csv")
+    # Write exact bytes so the test behaves the same on Windows and macOS/Linux.
+    content = (HEADER + "\n" + line() + "\n").encode("utf-8")
+    a = tmp_path / "m.csv"
+    a.write_bytes(content)  # LF (Mac/Linux style)
     v1 = dataset_version(a)
-    a.write_bytes(a.read_bytes().replace(b"\n", b"\r\n"))
+    a.write_bytes(content.replace(b"\n", b"\r\n"))  # CRLF (Windows style)
     assert dataset_version(a) == v1
-    a.write_text(HEADER + "\n" + line(brand="brand_b") + "\n")
+    a.write_bytes((HEADER + "\n" + line(brand="brand_b") + "\n").encode("utf-8"))
     assert dataset_version(a) != v1
     assert v1.startswith("m-")
 
