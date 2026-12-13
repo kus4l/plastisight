@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plastisight"
+version = "0.1.0"
+description = "Uncertainty-aware hybrid OCR and logo recognition for brand identification in plastic waste images (BSc CS final year project)."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+# Core dependencies are kept small so the contracts, configs and tests run on any laptop.
+# Heavy libraries live in optional extras (see below) and are installed only where needed.
+dependencies = [
+    "numpy>=1.26,<3",
+    "pyyaml>=6.0",
+    "pydantic>=2.6,<3",
+]
+
+[project.optional-dependencies]
+# Training and inference for the detector and logo stream (install on the RTX 2060 PC / Colab).
+# PyTorch itself is installed first from the official index for your CUDA version, see docs/setup.md.
+ml = [
+    "ultralytics>=8.3",
+    "albumentations>=1.4",
+    "timm>=1.0",
+    "pytorch-metric-learning>=2.5",
+    "faiss-cpu>=1.8",
+    "scikit-learn>=1.4",
+    "opencv-python-headless>=4.9",
+    "rapidfuzz>=3.6",
+    "matplotlib>=3.8",
+]
+# Two OCR candidates. We compare both in Step 5 and keep one.
+ocr-easy = ["easyocr>=1.7"]
+ocr-paddle = ["paddleocr>=2.7", "paddlepaddle>=2.6"]
+# Web audit dashboard.
+app = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "sqlalchemy>=2.0",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "pillow>=10.2",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "slow: takes more than a few seconds",
+    "gpu: needs a CUDA or Apple GPU",
+    "integration: end-to-end tests across several modules",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

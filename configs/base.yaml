@@ -1,0 +1,19 @@
+# Base settings shared by every run. Stage configs (detector.yaml, text.yaml, ...) are added in
+# their own steps and override values here. Command-line overrides win over both,
+# e.g.  python scripts/xxx.py seed=7
+project: plastisight
+
+# One seed per run. The evaluation harness (Step 7) repeats runs with the seeds listed in eval.yaml.
+seed: 42
+# Full GPU determinism is slower; turn on for final reported runs.
+deterministic: false
+
+# auto = CUDA GPU if present, else Apple GPU (MPS), else CPU.
+device: auto
+
+# Relative paths are resolved from the repository root. data/, models/ and runs/ are gitignored.
+paths:
+  data_dir: data
+  models_dir: models
+  runs_dir: runs
+  experiment_log: runs/experiments.jsonl
