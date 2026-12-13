@@ -1,0 +1,264 @@
+"""LogoDet-3K: check the folder, crop every logo into per-brand folders, and split by brand.
+
+Expected layout (official download, unzipped):
+
+    LogoDet-3K/<Category>/<Brand>/<n>.jpg
+    LogoDet-3K/<Category>/<Brand>/<n>.xml     (Pascal VOC boxes)
+
+Brand-level split: whole brands go to train, val or test. The test brands are never seen while
+training the logo model, so Recall@K on them measures how well the model handles NEW brands
+(open-set retrieval), which is what happens with Sri Lankan brands later. Brands listed in
+``brands.yaml`` (``logodet_names``) are always put in test for the same reason.
+"""
+
+from __future__ import annotations
+
+import csv
+import re
+import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")
+BRAND_SPLITS = ("train", "val", "test")
+
+
+def slugify(name: str) -> str:
+    """Folder-safe brand ID: ``"Coca-Cola"`` -> ``"coca-cola"``, ``"Lay's"`` -> ``"lays"``."""
+    s = name.strip().lower().replace("'", "")
+    s = re.sub(r"[^a-z0-9\-]+", "_", s).strip("_")
+    return s or "brand"
+
+
+@dataclass
+class LogoSample:
+    """One annotated LogoDet-3K image."""
+
+    category: str
+    brand: str  # folder name as in the dataset
+    image_path: Path
+    xml_path: Path
+
+
+@dataclass
+class LogoCrop:
+    """One cropped logo (a row of crops.csv)."""
+
+    crop_id: str
+    brand: str  # brand ID (slug)
+    brand_name: str  # original folder name
+    category: str
+    source_image: str  # relative to the LogoDet-3K root
+    x1: int
+    y1: int
+    x2: int
+    y2: int
+    crop_path: str  # relative to the crops folder
+    brand_split: str = ""
+
+
+def find_samples(root: str | Path) -> tuple[list[LogoSample], Counter]:
+    """List every image+xml pair. Problems (xml without image, unexpected depth) are counted."""
+    root = Path(root)
+    problems: Counter = Counter()
+    samples = []
+    for xml_path in sorted(root.rglob("*.xml")):
+        rel = xml_path.relative_to(root)
+        if len(rel.parts) != 3:
+            problems["unexpected_folder_depth"] += 1
+            continue
+        image = next(
+            (xml_path.with_suffix(s) for s in IMAGE_SUFFIXES if xml_path.with_suffix(s).is_file()),
+            None,
+        )
+        if image is None:
+            problems["xml_without_image"] += 1
+            continue
+        samples.append(LogoSample(rel.parts[0], rel.parts[1], image, xml_path))
+    return samples, problems
+
+
+def parse_voc(xml_path: str | Path) -> list[tuple[str, float, float, float, float]]:
+    """Return [(object name, xmin, ymin, xmax, ymax), ...] from a Pascal VOC file."""
+    tree = ET.parse(xml_path)
+    boxes = []
+    for obj in tree.getroot().iter("object"):
+        bb = obj.find("bndbox")
+        if bb is None:
+            continue
+        name = (obj.findtext("name") or "").strip()
+        coords = [float(bb.findtext(k)) for k in ("xmin", "ymin", "xmax", "ymax")]
+        boxes.append((name, *coords))
+    return boxes
+
+
+def check_folder(root: str | Path) -> dict:
+    """Summary of a LogoDet-3K folder without cropping anything."""
+    root = Path(root)
+    if not root.is_dir():
+        raise FileNotFoundError(
+            f"LogoDet-3K folder not found: {root}. Download it from the official repository "
+            "and unzip it there (see docs/data_card.md)."
+        )
+    samples, problems = find_samples(root)
+    n_boxes, bad_xml = 0, 0
+    for s in samples:
+        try:
+            n_boxes += len(parse_voc(s.xml_path))
+        except (ET.ParseError, TypeError, ValueError):
+            bad_xml += 1
+    return {
+        "categories": len({s.category for s in samples}),
+        "brands": len({(s.category, s.brand) for s in samples}),
+        "images": len(samples),
+        "boxes": n_boxes,
+        "bad_xml": bad_xml,
+        **dict(problems),
+    }
+
+
+def brand_ids(samples: list[LogoSample]) -> dict[tuple[str, str], str]:
+    """Map (category, folder name) -> unique brand ID. If two categories use the same brand
+    name, the category is added to keep them apart."""
+    by_slug: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for s in samples:
+        by_slug[slugify(s.brand)].add((s.category, s.brand))
+    ids = {}
+    for slug, keys in by_slug.items():
+        for cat, brand in keys:
+            ids[(cat, brand)] = slug if len(keys) == 1 else f"{slugify(cat)}__{slug}"
+    return ids
+
+
+def crop_logos(
+    root: str | Path,
+    crops_dir: str | Path,
+    min_side: int = 16,
+    pad_fraction: float = 0.05,
+) -> tuple[list[LogoCrop], Counter]:
+    """Crop every logo box into ``crops_dir/crops/<brand_id>/``. Existing crops are reused, so an
+    interrupted run can be restarted."""
+    root, crops_dir = Path(root), Path(crops_dir)
+    samples, problems = find_samples(root)
+    ids = brand_ids(samples)
+    crops: list[LogoCrop] = []
+    for s in samples:
+        try:
+            boxes = parse_voc(s.xml_path)
+        except (ET.ParseError, TypeError, ValueError):
+            problems["bad_xml"] += 1
+            continue
+        if not boxes:
+            continue
+        brand_id = ids[(s.category, s.brand)]
+        img = None
+        for k, (_name, x1, y1, x2, y2) in enumerate(boxes):
+            if img is None:
+                with Image.open(s.image_path) as im:
+                    img = im.convert("RGB")
+            w, h = img.size
+            pad_x, pad_y = (x2 - x1) * pad_fraction, (y2 - y1) * pad_fraction
+            bx1, by1 = int(max(0, x1 - pad_x)), int(max(0, y1 - pad_y))
+            bx2, by2 = int(min(w, x2 + pad_x)), int(min(h, y2 + pad_y))
+            if bx2 - bx1 < min_side or by2 - by1 < min_side:
+                problems["box_too_small"] += 1
+                continue
+            rel_src = s.image_path.relative_to(root).as_posix()
+            crop_id = f"{brand_id}/{s.image_path.stem}_{k}"
+            rel_crop = f"crops/{crop_id}.jpg"
+            dest = crops_dir / rel_crop
+            if not dest.is_file():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                img.crop((bx1, by1, bx2, by2)).save(dest, quality=95)
+            crops.append(
+                LogoCrop(
+                    crop_id, brand_id, s.brand, s.category, rel_src, bx1, by1, bx2, by2, rel_crop
+                )
+            )
+    return crops, problems
+
+
+def split_brands(
+    brand_category: dict[str, str],
+    val_fraction: float,
+    test_fraction: float,
+    seed: int,
+    reserved_test: set[str] | None = None,
+) -> dict[str, str]:
+    """Assign each brand to train / val / test, stratified by category.
+
+    Within each category the brands are shuffled (seeded) and the first ones go to test and val,
+    so every category is represented in the held-out brands. ``reserved_test`` brands always go to
+    test and count towards the test share.
+    """
+    if val_fraction < 0 or test_fraction < 0 or val_fraction + test_fraction >= 1:
+        raise ValueError("val and test fractions must be >= 0 and sum to less than 1")
+    reserved_test = set(reserved_test or ())
+    rng = np.random.default_rng(seed)
+    by_cat: dict[str, list[str]] = defaultdict(list)
+    for brand, cat in sorted(brand_category.items()):
+        by_cat[cat].append(brand)
+
+    result = {}
+    for cat in sorted(by_cat):
+        brands = by_cat[cat]
+        n = len(brands)
+        n_test = round(n * test_fraction)
+        n_val = round(n * val_fraction)
+        reserved = [b for b in brands if b in reserved_test]
+        others = [brands[i] for i in rng.permutation(n) if brands[i] not in reserved_test]
+        for b in reserved:
+            result[b] = "test"
+        n_test = max(0, n_test - len(reserved))
+        for i, b in enumerate(others):
+            if i < n_test:
+                result[b] = "test"
+            elif i < n_test + n_val:
+                result[b] = "val"
+            else:
+                result[b] = "train"
+    return result
+
+
+def write_crops_csv(crops: list[LogoCrop], path: str | Path) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = list(LogoCrop.__dataclass_fields__)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        for c in crops:
+            w.writerow(asdict(c))
+
+
+def read_crops_csv(path: str | Path) -> list[LogoCrop]:
+    with Path(path).open("r", encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        for k in ("x1", "y1", "x2", "y2"):
+            r[k] = int(r[k])
+    return [LogoCrop(**r) for r in rows]
+
+
+def crop_statistics(crops: list[LogoCrop]) -> dict:
+    brands_per_split = defaultdict(set)
+    crops_per_split: Counter = Counter()
+    for c in crops:
+        brands_per_split[c.brand_split].add(c.brand)
+        crops_per_split[c.brand_split] += 1
+    per_brand = Counter(c.brand for c in crops)
+    counts = sorted(per_brand.values())
+    return {
+        "crops": len(crops),
+        "brands": len(per_brand),
+        "categories": len({c.category for c in crops}),
+        "crops_per_brand_min": counts[0] if counts else 0,
+        "crops_per_brand_median": counts[len(counts) // 2] if counts else 0,
+        "crops_per_brand_max": counts[-1] if counts else 0,
+        **{f"brands_{s}": len(brands_per_split[s]) for s in BRAND_SPLITS},
+        **{f"crops_{s}": crops_per_split[s] for s in BRAND_SPLITS},
+    }

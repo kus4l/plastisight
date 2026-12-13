@@ -21,7 +21,7 @@ From one smartphone photo of a waste item, PlastiSight:
 |---|---|---|
 | 1 | Repo skeleton, configs, seeding, experiment log, docs | done |
 | 2 | Shared data contracts, manifest validator | done |
-| 3 | Reference and pre-training data (TACO, LogoDet-3K, dev set, splits, leakage test) | not started |
+| 3 | Reference and pre-training data (TACO, LogoDet-3K, dev set, splits, leakage test) | built; real datasets not yet run |
 | 4 | Item detector | not started |
 | 5 | Text stream (OCR) | not started |
 | 6 | Logo stream | not started |
@@ -71,7 +71,7 @@ src/plastisight/    the package
 scripts/            command-line entry points
 tests/unit/ tests/integration/
 notebooks/          demos of logged results
-docs/               decisions.md, AI_USE_LOG.md, setup.md
+docs/               decisions.md, AI_USE_LOG.md, setup.md, data_card.md, data_contracts.md
 data/ models/ runs/ local only, gitignored (except runs/experiments.jsonl)
 ```
 
