@@ -8,6 +8,8 @@ new entry that refers to the old one.
 
 ## D001 · 2026-12-13 · Train on the RTX 2060 PC under WSL2; Colab as backup; Mac for development
 
+- **Status:** partly superseded by D011 (native Windows instead of WSL2).
+
 - **Decision:** Main training machine is the Windows 10 PC (RTX 2060, 6 GB VRAM, 16 GB RAM, 100 GB+
   free) running Ubuntu in WSL2. Free Google Colab is a backup for runs that do not fit in 6 GB.
   The MacBook M3 (8 GB, 256 GB) is used for coding, tests and the dashboard.
@@ -95,3 +97,18 @@ new entry that refers to the old one.
 - **Alternatives:** torchvision detection models (Apache/BSD licences).
 - **Reason:** Ultralytics is AGPL-3.0. That is fine for an academic project; if the dashboard were
   ever offered as a public service, its source would need to be shared under the same terms.
+
+## D011 · 2026-12-13 · Native Windows 10 on the training PC instead of WSL2 (updates D001)
+
+- **Decision:** The RTX 2060 PC runs the project directly on Windows 10 (PowerShell, Python 3.11
+  from python.org, PyTorch CUDA wheels for Windows). WSL2 is no longer part of the plan, but stays
+  a documented fallback. The rest of D001 is unchanged: the PC is the main training machine, Colab
+  is the backup and the Mac is for development.
+- **Alternatives:** WSL2 with Ubuntu (D001); dual-booting Linux.
+- **Reason:** One operating system with no virtual layer is simpler to set up, explain and maintain,
+  and PyTorch, Ultralytics, EasyOCR and faiss-cpu all ship Windows wheels. Costs we accept:
+  (1) PaddleOCR is fussier to install on Windows, especially with GPU, which may favour EasyOCR in
+  Step 5; (2) Windows starts data-loading worker processes more slowly, so `num_workers` defaults
+  to 2 and every script has an `if __name__ == "__main__":` guard (checked by a test);
+  (3) activation and path commands differ from Mac/Colab, which `docs/setup.md` covers.
+  `.gitattributes` keeps LF line endings so files look the same on every machine.

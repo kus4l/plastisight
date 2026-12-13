@@ -35,7 +35,19 @@ recorded in `runs/experiments.jsonl`.
 
 ## Quick start
 
-See [docs/setup.md](docs/setup.md) for full setup on the Windows PC (WSL2), the MacBook and Colab.
+See [docs/setup.md](docs/setup.md) for full setup on the Windows PC, the MacBook and Colab.
+
+Windows (PowerShell):
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+pytest
+python scripts/check_env.py
+```
+
+macOS / Linux:
 
 ```bash
 python3.11 -m venv .venv
