@@ -118,3 +118,36 @@ def test_csv_round_trip_and_stats(tmp_path, logodet):
     stats = crop_statistics(crops)
     assert stats["brands"] == len(LOGODET_BRANDS)
     assert stats["brands_train"] + stats["brands_val"] + stats["brands_test"] == stats["brands"]
+
+
+def test_nested_unzip_folder_is_accepted(tmp_path):
+    # Common unzip result on Windows: data/LogoDet-3K/LogoDet-3K/<Category>/...
+    make_logodet(tmp_path / "LogoDet-3K" / "LogoDet-3K", images_per_brand=1)
+    s = check_folder(tmp_path / "LogoDet-3K")
+    assert s["images"] == len(LOGODET_BRANDS)
+    assert s["root"].endswith("LogoDet-3K")
+    crops, _ = crop_logos(tmp_path / "LogoDet-3K", tmp_path / "out")
+    assert crops and not crops[0].source_image.startswith("LogoDet-3K/")
+
+
+def test_uppercase_image_extension_found(tmp_path):
+    root = make_logodet(tmp_path / "ld", images_per_brand=1)
+    img = root / "Drinks" / "Pepsi" / "1.jpg"
+    img.rename(img.with_name("1.JPG"))
+    samples, problems = find_samples(root)
+    assert problems["xml_without_image"] == 0
+    assert any(s.image_path.name == "1.JPG" for s in samples)
+
+
+def test_empty_folder_gives_hint(tmp_path):
+    (tmp_path / "ld" / "readme_only").mkdir(parents=True)
+    (tmp_path / "ld" / "notes.txt").write_text("x")
+    s = check_folder(tmp_path / "ld")
+    assert s["images"] == 0 and "hint" in s
+
+
+def test_progress_output(tmp_path, capsys):
+    root = make_logodet(tmp_path / "ld", images_per_brand=1)
+    check_folder(root, verbose=True)
+    out = capsys.readouterr().out
+    assert "scanning annotation files" in out and "(done)" in out

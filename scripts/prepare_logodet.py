@@ -41,7 +41,7 @@ def main() -> int:
     out = REPO_ROOT / ld["crops_dir"]
 
     try:
-        summary = check_folder(root)
+        summary = check_folder(root, verbose=True)
     except FileNotFoundError as e:
         print(e)
         return 1
@@ -51,7 +51,7 @@ def main() -> int:
         return 0
 
     print("\nCropping logos (existing crops are reused) ...")
-    crops, problems = crop_logos(root, out, ld["min_crop_side"], ld["pad_fraction"])
+    crops, problems = crop_logos(root, out, ld["min_crop_side"], ld["pad_fraction"], verbose=True)
 
     catalog = load_brands(CONFIG_DIR / "brands.yaml")
     reserved_names = {slugify(n) for b in catalog.brands for n in b.logodet_names}

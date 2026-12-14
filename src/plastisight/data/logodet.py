@@ -14,7 +14,9 @@ training the logo model, so Recall@K on them measures how well the model handles
 from __future__ import annotations
 
 import csv
+import os
 import re
+import sys
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
@@ -61,24 +63,75 @@ class LogoCrop:
     brand_split: str = ""
 
 
-def find_samples(root: str | Path) -> tuple[list[LogoSample], Counter]:
-    """List every image+xml pair. Problems (xml without image, unexpected depth) are counted."""
+class Progress:
+    """Prints a one-line progress counter (overwritten in place) so long scans never look stuck."""
+
+    def __init__(self, label: str, enabled: bool = True, every: int = 2000):
+        self.label, self.enabled, self.every, self.n = label, enabled, every, 0
+
+    def step(self, k: int = 1) -> None:
+        before, self.n = self.n, self.n + k
+        if self.enabled and before // self.every != self.n // self.every:
+            sys.stdout.write(f"\r  {self.label}: {self.n:,}")
+            sys.stdout.flush()
+
+    def done(self) -> None:
+        if self.enabled:
+            sys.stdout.write(f"\r  {self.label}: {self.n:,} (done)\n")
+            sys.stdout.flush()
+
+
+def resolve_root(root: str | Path) -> Path:
+    """Accept a common unzip mistake: ``data/LogoDet-3K/LogoDet-3K/<Category>/...``.
+
+    If ``root`` contains exactly one folder and no files, and that folder's name starts with
+    "logodet", use that folder instead.
+    """
     root = Path(root)
+    if not root.is_dir():
+        return root
+    entries = [e for e in os.scandir(root) if not e.name.startswith(".")]
+    if len(entries) == 1 and entries[0].is_dir() and entries[0].name.lower().startswith("logodet"):
+        return Path(entries[0].path)
+    return root
+
+
+def find_samples(root: str | Path, verbose: bool = False) -> tuple[list[LogoSample], Counter]:
+    """List every image+xml pair. Problems (xml without image, unexpected depth) are counted.
+
+    Speed: the folder tree is listed once with ``os.walk`` (one directory listing per brand
+    folder). We do not check each file separately, which is very slow on Windows with ~158,000
+    images.
+    """
+    root = resolve_root(root)
     problems: Counter = Counter()
     samples = []
-    for xml_path in sorted(root.rglob("*.xml")):
-        rel = xml_path.relative_to(root)
-        if len(rel.parts) != 3:
-            problems["unexpected_folder_depth"] += 1
+    progress = Progress("scanning annotation files", verbose)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()  # same order on every machine
+        xmls = sorted(f for f in filenames if f.lower().endswith(".xml"))
+        if not xmls:
             continue
-        image = next(
-            (xml_path.with_suffix(s) for s in IMAGE_SUFFIXES if xml_path.with_suffix(s).is_file()),
-            None,
-        )
-        if image is None:
-            problems["xml_without_image"] += 1
-            continue
-        samples.append(LogoSample(rel.parts[0], rel.parts[1], image, xml_path))
+        rel_dir = Path(dirpath).relative_to(root)
+        images: dict[str, str] = {}
+        for f in sorted(filenames):
+            stem, ext = os.path.splitext(f)
+            if ext.lower() in IMAGE_SUFFIXES:
+                images.setdefault(stem, f)
+        for x in xmls:
+            progress.step()
+            if len(rel_dir.parts) != 2:
+                problems["unexpected_folder_depth"] += 1
+                continue
+            image = images.get(os.path.splitext(x)[0])
+            if image is None:
+                problems["xml_without_image"] += 1
+                continue
+            folder = Path(dirpath)
+            samples.append(
+                LogoSample(rel_dir.parts[0], rel_dir.parts[1], folder / image, folder / x)
+            )
+    progress.done()
     return samples, problems
 
 
@@ -96,7 +149,7 @@ def parse_voc(xml_path: str | Path) -> list[tuple[str, float, float, float, floa
     return boxes
 
 
-def check_folder(root: str | Path) -> dict:
+def check_folder(root: str | Path, verbose: bool = False) -> dict:
     """Summary of a LogoDet-3K folder without cropping anything."""
     root = Path(root)
     if not root.is_dir():
@@ -104,14 +157,19 @@ def check_folder(root: str | Path) -> dict:
             f"LogoDet-3K folder not found: {root}. Download it from the official repository "
             "and unzip it there (see docs/data_card.md)."
         )
-    samples, problems = find_samples(root)
+    used_root = resolve_root(root)
+    samples, problems = find_samples(used_root, verbose=verbose)
     n_boxes, bad_xml = 0, 0
+    progress = Progress("reading boxes", verbose)
     for s in samples:
+        progress.step()
         try:
             n_boxes += len(parse_voc(s.xml_path))
         except (ET.ParseError, TypeError, ValueError):
             bad_xml += 1
-    return {
+    progress.done()
+    summary = {
+        "root": str(used_root),
         "categories": len({s.category for s in samples}),
         "brands": len({(s.category, s.brand) for s in samples}),
         "images": len(samples),
@@ -119,6 +177,12 @@ def check_folder(root: str | Path) -> dict:
         "bad_xml": bad_xml,
         **dict(problems),
     }
+    if not samples:
+        summary["hint"] = (
+            "No Category/Brand/<n>.xml files found. Check that the folder you pass contains "
+            "the category folders (e.g. Food, Clothes) directly."
+        )
+    return summary
 
 
 def brand_ids(samples: list[LogoSample]) -> dict[tuple[str, str], str]:
@@ -139,14 +203,17 @@ def crop_logos(
     crops_dir: str | Path,
     min_side: int = 16,
     pad_fraction: float = 0.05,
+    verbose: bool = False,
 ) -> tuple[list[LogoCrop], Counter]:
     """Crop every logo box into ``crops_dir/crops/<brand_id>/``. Existing crops are reused, so an
     interrupted run can be restarted."""
-    root, crops_dir = Path(root), Path(crops_dir)
-    samples, problems = find_samples(root)
+    root, crops_dir = resolve_root(root), Path(crops_dir)
+    samples, problems = find_samples(root, verbose=verbose)
     ids = brand_ids(samples)
     crops: list[LogoCrop] = []
+    progress = Progress("cropping images", verbose, every=1000)
     for s in samples:
+        progress.step()
         try:
             boxes = parse_voc(s.xml_path)
         except (ET.ParseError, TypeError, ValueError):

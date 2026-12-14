@@ -43,6 +43,7 @@ def main() -> int:
         gallery_per_brand=d["devset"]["gallery_per_brand"],
         unknown_images=d["devset"]["unknown_images"],
         seed=cfg["seed"],
+        verbose=True,
     )
     print("Dev set (TESTING ONLY):")
     print(json.dumps(stats, indent=2))

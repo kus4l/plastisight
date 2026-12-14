@@ -23,7 +23,7 @@ from PIL import Image
 
 from plastisight.contracts import UNKNOWN, ManifestRow, Source
 from plastisight.data.brands import BrandCatalog
-from plastisight.data.logodet import LogoSample, find_samples, parse_voc, slugify
+from plastisight.data.logodet import LogoSample, find_samples, parse_voc, resolve_root, slugify
 from plastisight.data.manifest import write_manifest
 
 
@@ -52,11 +52,12 @@ def build_devset(
     gallery_per_brand: int = 5,
     unknown_images: int = 24,
     seed: int = 42,
+    verbose: bool = False,
 ) -> dict:
     """Copy images into ``out_dir/images``, write ``out_dir/manifest.csv`` and fill the gallery.
     Returns statistics, including brands whose LogoDet-3K names were not found."""
     out_dir, gallery_dir = Path(out_dir), Path(gallery_dir)
-    samples, _ = find_samples(logodet_root)
+    samples, _ = find_samples(resolve_root(logodet_root), verbose=verbose)
     by_name: dict[str, list[LogoSample]] = defaultdict(list)
     for s in samples:
         by_name[slugify(s.brand)].append(s)
