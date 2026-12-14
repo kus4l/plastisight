@@ -1,0 +1,52 @@
+# Brand catalog: the OCR lexicon, parent companies and reference logos.
+#
+# name             short ID used everywhere in the code and manifests (lowercase, a-z 0-9 _)
+# display_name     shown on the dashboard
+# aliases          strings the OCR text stream should match (product names, spellings, local script
+#                  transliterations). Matching is case- and accent-insensitive.
+# parent_company   company credited in the brand audit
+# reference_logos  optional extra logo images, relative to gallery_dir. Every image in
+#                  gallery_dir/<name>/ is used automatically.
+# logodet_names    LogoDet-3K brand folder names for this brand (used only to build the temporary dev
+#                  set and to hold these brands out of logo-model training)
+#
+# PLACEHOLDER LIST: global brands chosen only so the code can be tested. Replace or extend with the
+# Sri Lankan brands for field data collection. Check logodet_names against your LogoDet-3K folders:
+# build_devset.py reports any name it cannot find.
+
+brands:
+  - name: coca_cola
+    display_name: Coca-Cola
+    aliases: [coca-cola, coca cola, coke]
+    parent_company: The Coca-Cola Company
+    logodet_names: [Coca-Cola, coca-cola, Coca Cola]
+
+  - name: pepsi
+    display_name: Pepsi
+    aliases: [pepsi]
+    parent_company: PepsiCo
+    logodet_names: [Pepsi, pepsi]
+
+  - name: sprite
+    display_name: Sprite
+    aliases: [sprite]
+    parent_company: The Coca-Cola Company
+    logodet_names: [Sprite, sprite]
+
+  - name: nestle
+    display_name: Nestlé
+    aliases: [nestle, nestlé]
+    parent_company: Nestlé
+    logodet_names: [Nestle, nestle, Nestlé]
+
+  - name: lays
+    display_name: Lay's
+    aliases: [lay's, lays]
+    parent_company: PepsiCo
+    logodet_names: [Lay's, Lays, lays]
+
+  - name: pringles
+    display_name: Pringles
+    aliases: [pringles]
+    parent_company: Kellanova
+    logodet_names: [Pringles, pringles]

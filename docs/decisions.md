@@ -151,3 +151,75 @@ new entry that refers to the old one.
 - **Reason:** Fusion, the gate and the dashboard all need the top candidates and the margin.
   Enforcing these rules in the contract means a bug in one stage is caught where it happens, and
   makes it impossible to record an `accept` with an ambiguous prediction set.
+
+## D016 · 2026-12-13 · TACO converted to one class with EXIF-checked images
+
+- **Decision:** All TACO categories become one class, `item`. Each image is saved upright (EXIF
+  rotation applied, EXIF removed) after checking its size against the annotation. Images over
+  2,048 px are downscaled. The train/val split is a seeded 85/15 split by image.
+- **Alternatives:** Keep the 60 TACO classes; let the training library handle EXIF at load time;
+  keep the original image sizes.
+- **Reason:** The detector only has to find "a waste item"; the brand is decided later, and one
+  class has more examples per class. TACO's own loader rotates images by EXIF before using the
+  boxes, so applying the rotation once and checking the size makes the alignment explicit and
+  testable, instead of relying on each library's EXIF behaviour. Downscaling saves disk space and
+  loading time without losing detail at the ≤1,024 px training size. TACO images are different
+  scenes, so an image-level split is fine for the detector. Brand evaluation never uses TACO.
+
+## D017 · 2026-12-13 · Item-level stratified splits with provisional fractions 40/15/20/25
+
+- **Decision:** `make_splits.py` assigns whole items to train/val/calib/test (40/15/20/25),
+  stratified by brand and damage level. Groups that are too small fall back to brand only, then to a
+  shared "rare" pool. Rounding is balanced across groups so the totals match the fractions. A
+  manifest that already has splits is not re-split without `--resplit`.
+- **Alternatives:** Split by photo; scikit-learn `StratifiedGroupKFold`; no stratification; 60/10/10/20.
+- **Reason:** Splitting by item stops near-identical photos of one item from appearing in
+  both fitting and testing. Stratifying keeps the per-brand and per-damage results comparable across
+  partitions. A small custom function is easier to explain and test than chaining scikit-learn
+  splitters for four partitions. The calibration share is relatively large because conformal
+  thresholds become more stable with more calibration items. **Open:** final fractions depend on
+  how many field items are collected.
+
+## D018 · 2026-12-13 · LogoDet-3K brand-level split with a validation-brand set and reserved brands
+
+- **Decision:** LogoDet-3K brands are split into train (≈80%), val (≈10%) and test (≈10%),
+  stratified by category. Brands named in `brands.yaml` (`logodet_names`) are always test.
+- **Alternatives:** Two groups only (train/held-out, as in the brief); a random image-level split.
+- **Reason:** An image-level split would put the same brands in training and testing, so it could
+  not measure retrieval of unseen brands. The extra val brands let us choose the best epoch without
+  touching the held-out brands, which would otherwise leak into model selection. Reserving the
+  `brands.yaml` brands copies the real situation: the Sri Lankan brands will not be in LogoDet-3K
+  training either.
+
+## D019 · 2026-12-13 · Purpose-based data access and automated leakage checks
+
+- **Decision:** Pipeline code selects labelled rows only through `rows_for(rows, purpose)`, where
+  the purposes are fit→train, tune→val, calibrate→calib and evaluate→test. `check_leakage`
+  flags any item, image ID, image path or byte-identical image file found in more than one
+  partition. pytest also checks every local split manifest.
+- **Alternatives:** Rely on care and code review; check only item IDs.
+- **Reason:** Making the allowed use part of the code means the test partition cannot be used for
+  fitting, tuning or calibration by accident, and fusion data can never overlap calibration data.
+  Checking file contents catches the same photo copied under two names, which an ID check misses.
+  Perceptual near-duplicate detection could be added later if needed.
+
+## D020 · 2026-12-13 · Temporary dev set from LogoDet-3K with separate gallery and query images
+
+- **Decision:** For each `brands.yaml` brand, 5 LogoDet-3K images supply reference logos for the
+  gallery and 12 other images become dev queries. 24 images of other brands are labelled `unknown`.
+  Every image is its own item, with `source = dev`.
+- **Alternatives:** BrandWaste images; synthetic composites of logos on waste photos.
+- **Reason:** LogoDet-3K is already needed for Step 6, so this adds no new download. Using
+  different images for the gallery and the queries avoids a trivially perfect match. The `unknown`
+  images exercise the "no known brand" and defer paths. BrandWaste can be added later through
+  a manifest with no code change.
+
+## D021 · 2026-12-13 · Defaults kept for two open questions
+
+- **Decision:** (1) The damage scale stays 0-3 (D013) until the student confirms it before field
+  annotation. (2) A conformal prediction set containing only `unknown` will be **accepted** as
+  "no known brand" (to be implemented in Step 9).
+- **Alternatives:** (2) Always defer `unknown` to a reviewer.
+- **Reason:** No preference was given, so the proposed defaults stand. A set with only `unknown`
+  is still a confident answer at the chosen α. This will be revisited in Step 9 if reviewers should
+  see such items.
