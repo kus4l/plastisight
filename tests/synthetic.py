@@ -8,10 +8,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# (category, brand folder name). The first six match logodet_names in configs/brands.yaml.
+# (category, brand folder name). Coca-Cola, pepsi jazz, pepsi lime and Nestle match
+# logodet_names in configs/brands.yaml; plain "Pepsi" does not (as in the real LogoDet-3K).
 LOGODET_BRANDS = [
     ("Drinks", "Coca-Cola"),
     ("Drinks", "Pepsi"),
+    ("Food", "pepsi jazz"),
+    ("Food", "pepsi lime"),
     ("Drinks", "Sprite"),
     ("Food", "Nestle"),
     ("Food", "Lay's"),

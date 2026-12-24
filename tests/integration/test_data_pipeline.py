@@ -63,7 +63,9 @@ def test_logodet_then_devset_then_leakage(workspace):
 
     # Gallery and dev query images come from different LogoDet-3K images.
     gallery = workspace / "gallery"
-    for brand in catalog.names:
+    with_logos = [b.name for b in catalog.brands if b.logodet_names]
+    assert with_logos
+    for brand in with_logos:
         refs = {p.stem.rsplit("_", 1)[0] for p in (gallery / brand).glob("*.jpg")}
         queries = {p.stem for p in (dev / "images" / brand).glob("*")}
         assert refs and queries and not refs & queries

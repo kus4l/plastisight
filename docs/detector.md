@@ -11,8 +11,8 @@ from plastisight.config import load_config
 from plastisight.detector import build_detector
 from plastisight.imageio import load_rgb
 
-detector = build_detector(load_config("detector.yaml"))   # model is loaded once
-detections = detector.detect(load_rgb("photo.jpg"))       # list[Detection], best first
+detector = build_detector(load_config("detector.yaml"))  # model is loaded once
+detections = detector.detect(load_rgb("photo.jpg"))  # list[Detection], best first
 ```
 
 - Each `Detection` has `box` (x1, y1, x2, y2 in pixels), `confidence`, `crop` (RGB) and

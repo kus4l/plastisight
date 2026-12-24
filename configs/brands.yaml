@@ -11,8 +11,8 @@
 #                  set and to hold these brands out of logo-model training)
 #
 # PLACEHOLDER LIST: global brands chosen only so the code can be tested. Replace or extend with the
-# Sri Lankan brands for field data collection. Check logodet_names against your LogoDet-3K folders:
-# build_devset.py reports any name it cannot find.
+# Sri Lankan brands for field data collection. logodet_names were checked against the LogoDet-3K
+# folders on 2026-12-24; prepare_logodet.py --check-only lists matches and suggestions.
 
 brands:
   - name: coca_cola
@@ -25,13 +25,14 @@ brands:
     display_name: Pepsi
     aliases: [pepsi]
     parent_company: PepsiCo
-    logodet_names: [Pepsi, pepsi]
+    # LogoDet-3K has no plain "pepsi" folder, only these two (Food category).
+    logodet_names: [pepsi jazz, pepsi lime]
 
   - name: sprite
     display_name: Sprite
     aliases: [sprite]
     parent_company: The Coca-Cola Company
-    logodet_names: [Sprite, sprite]
+    logodet_names: []   # not in LogoDet-3K: OCR lexicon only, no dev images or gallery logos
 
   - name: nestle
     display_name: Nestlé
@@ -43,10 +44,10 @@ brands:
     display_name: Lay's
     aliases: [lay's, lays]
     parent_company: PepsiCo
-    logodet_names: [Lay's, Lays, lays]
+    logodet_names: []   # not in LogoDet-3K: OCR lexicon only, no dev images or gallery logos
 
   - name: pringles
     display_name: Pringles
     aliases: [pringles]
     parent_company: Kellanova
-    logodet_names: [Pringles, pringles]
+    logodet_names: []   # not in LogoDet-3K: OCR lexicon only, no dev images or gallery logos
