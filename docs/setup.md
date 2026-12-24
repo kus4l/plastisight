@@ -45,14 +45,31 @@ See decision D011 in `docs/decisions.md` for why we use native Windows. All comm
    .\.venv\Scripts\Activate.ps1
    python -m pip install --upgrade pip
    ```
-6. **PyTorch with CUDA:** go to https://pytorch.org/get-started/locally/, choose
-   *Stable · Windows · Pip · Python · CUDA 12.x*, and run the command it shows. Then:
+6. **PyTorch with CUDA. Install torch and torchvision together, before anything else.**
    ```powershell
+   pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
    pip install -e ".[dev,ml]"
-   python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+   python -c "import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.cuda.is_available())"
    ```
-   This should print `True NVIDIA GeForce RTX 2060`.
+   This should print `2.5.1+cu121 0.20.1+cu121 True`. **Why both at once:** Ultralytics needs
+   torchvision. If torchvision is missing, pip fetches the newest one from PyPI, and that one
+   requires a newer torch, so pip replaces your CUDA torch with a **CPU-only** build without
+   asking. `python scripts/check_env.py` and `train_detector.py` now warn about this.
 7. **Every new PowerShell window:** `cd C:\fyp\plastisight` then `.\.venv\Scripts\Activate.ps1`.
+
+### Fix: CUDA not available
+
+If `check_env.py` warns "An NVIDIA GPU is present but PyTorch ... cannot use it", or
+`torch.cuda.is_available()` prints `False`:
+
+```powershell
+pip uninstall -y torch torchvision
+pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+Expect `2.5.1+cu121 True`. Installing the project afterwards (`pip install -e ".[dev,ml]"`) keeps
+this build, because the installed versions already satisfy every requirement.
 
 ### Windows notes
 

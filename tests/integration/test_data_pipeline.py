@@ -1,28 +1,20 @@
 """End-to-end Step 3 on synthetic data: LogoDet-3K -> crops + brand split -> dev set + gallery ->
 item-level splits -> validator -> leakage check. Runs the real command-line scripts."""
 
-import subprocess
-import sys
-
 import pytest
 
-from plastisight.config import CONFIG_DIR, REPO_ROOT
+from plastisight.config import CONFIG_DIR
 from plastisight.data.brands import load_brands
 from plastisight.data.logodet import read_crops_csv, slugify
 from plastisight.data.manifest import load_manifest
+from tests.helpers import run_script
 from tests.synthetic import make_logodet, make_taco
 
 pytestmark = pytest.mark.integration
 
 
 def run(script, *args):
-    res = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts" / script), *map(str, args)],
-        capture_output=True,
-        text=True,
-        cwd=REPO_ROOT,
-    )
-    return res.returncode, res.stdout + res.stderr
+    return run_script(script, *args)
 
 
 @pytest.fixture(scope="module")

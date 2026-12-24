@@ -23,7 +23,7 @@ from plastisight.config import REPO_ROOT, load_config, resolve_path
 from plastisight.data.taco import yolo_dataset_version
 from plastisight.detector.augment import build_augmentations
 from plastisight.detector.yolo import evaluate_yolo, ultralytics_device
-from plastisight.device import pick_device
+from plastisight.device import cuda_build_problem, pick_device
 from plastisight.runlog import log_run
 from plastisight.seeds import set_seed
 
@@ -31,10 +31,19 @@ from plastisight.seeds import set_seed
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train the item detector")
     parser.add_argument("--notes", default="", help="free text stored with the run")
+    parser.add_argument(
+        "--allow-cpu",
+        action="store_true",
+        help="train on the CPU even though an NVIDIA GPU is present",
+    )
     parser.add_argument("overrides", nargs="*", help="config overrides, e.g. seed=7")
     args = parser.parse_args()
 
     cfg = load_config("detector.yaml", overrides=args.overrides)
+    problem = cuda_build_problem()
+    if problem and not args.allow_cpu and cfg["device"] in ("auto", "cuda"):
+        print(f"Stopping: {problem}\n(Use --allow-cpu to train on the CPU anyway.)")
+        return 1
     seed = cfg["seed"]
     set_seed(seed, cfg["deterministic"])
     device = ultralytics_device(pick_device(cfg["device"]))

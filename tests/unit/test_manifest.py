@@ -1,10 +1,7 @@
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from plastisight.config import REPO_ROOT
 from plastisight.contracts import ManifestRow
 from plastisight.data.manifest import (
     COLUMNS,
@@ -15,6 +12,7 @@ from plastisight.data.manifest import (
     validate_manifest,
     write_manifest,
 )
+from tests.helpers import run_script
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "manifest_valid.csv"
 HEADER = ",".join(COLUMNS)
@@ -171,11 +169,10 @@ def test_check_dataset_on_rows_directly():
 
 
 def test_cli_ok_and_fail(tmp_path):
-    script = REPO_ROOT / "scripts" / "validate_manifest.py"
-    ok = subprocess.run([sys.executable, str(script), str(FIXTURE)], capture_output=True, text=True)
-    assert ok.returncode == 0, ok.stdout + ok.stderr
-    assert "dataset_version" in ok.stdout and "By damage level" in ok.stdout
+    code, out = run_script("validate_manifest.py", FIXTURE)
+    assert code == 0, out
+    assert "dataset_version" in out and "By damage level" in out
     bad = write_csv(tmp_path, line(), line(item="i2"))
-    fail = subprocess.run([sys.executable, str(script), str(bad)], capture_output=True, text=True)
-    assert fail.returncode == 1
-    assert "duplicate image_id" in fail.stdout
+    code, out = run_script("validate_manifest.py", bad)
+    assert code == 1
+    assert "duplicate image_id" in out

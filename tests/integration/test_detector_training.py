@@ -3,33 +3,24 @@ script, check the logged run, then load the weights through the detector interfa
 Skipped when Ultralytics/PyTorch are not installed. Uses a model built from scratch
 (yolo11n.yaml), so nothing is downloaded."""
 
-import subprocess
-import sys
-
 import numpy as np
 import pytest
 
 pytest.importorskip("torch")
 pytest.importorskip("ultralytics")
 
-from plastisight.config import REPO_ROOT, load_config  # noqa: E402
+from plastisight.config import load_config  # noqa: E402
 from plastisight.contracts import Detection  # noqa: E402
 from plastisight.detector import build_detector  # noqa: E402
 from plastisight.runlog import read_runs  # noqa: E402
+from tests.helpers import run_script  # noqa: E402
 from tests.synthetic import make_yolo_dataset  # noqa: E402
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
 
 def run(script, *args):
-    res = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts" / script), *args],
-        capture_output=True,
-        text=True,
-        cwd=REPO_ROOT,
-        timeout=900,
-    )
-    return res.returncode, res.stdout + res.stderr
+    return run_script(script, *args)
 
 
 @pytest.fixture(scope="module")

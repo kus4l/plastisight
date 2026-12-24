@@ -28,12 +28,16 @@ detections = detector.detect(load_rgb("photo.jpg"))  # list[Detection], best fir
 
 ```
 .venv\Scripts\activate
+python scripts\check_env.py          # must say device cuda, with no WARNING line
 pip install -e ".[dev,ml]"
 python scripts\preview_augment.py --n 8
 python scripts\train_detector.py
 ```
 
-- The first command downloads the COCO-pretrained `yolo11s.pt` (about 20 MB).
+- If `check_env.py` shows a WARNING about CUDA, follow "Fix: CUDA not available" in
+  `docs/setup.md` first. `train_detector.py` refuses to start on the CPU when an NVIDIA GPU is
+  present, unless you pass `--allow-cpu`.
+- The first training run downloads the COCO-pretrained `yolo11s.pt` (about 20 MB).
 - `batch: -1` lets Ultralytics pick the largest batch that fits in about 60% of the RTX 2060's memory.
 - Training stops early if val mAP doesn't improve for 20 epochs.
 - At the end, the script evaluates the best checkpoint on TACO val and copies it to

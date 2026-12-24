@@ -296,3 +296,16 @@ new entry that refers to the old one.
   training split, and later the "unseen brand" test would not really be unseen. Automatic fuzzy
   reserving could wrongly hold out an unrelated brand (for example, "Pepsodent" for "pepsi"), so a
   person confirms the names in `brands.yaml`.
+
+## D028 · 2026-12-24 · Guard against a silent CPU-only PyTorch on the GPU machine
+
+- **Decision:** Setup installs `torch==2.5.1` and `torchvision==0.20.1` together from the PyTorch
+  CUDA 12.1 index before the project extras. `check_env.py` warns, and `train_detector.py`
+  refuses to start (unless `--allow-cpu`), when `nvidia-smi` sees a GPU but PyTorch cannot use it.
+  Tests that run scripts decode their output as UTF-8.
+- **Alternatives:** Pin torch in `pyproject.toml`; trust the setup steps.
+- **Reason:** Installing Ultralytics without torchvision made pip replace the CUDA build with a
+  CPU-only build, with no error. Training would then run on the CPU and still log a "valid" run,
+  with CPU hardware and hours of wasted time. torch is not pinned in `pyproject.toml` because the
+  right build differs between the Windows PC (CUDA 12.1), the Mac (MPS) and Colab (preinstalled).
+
