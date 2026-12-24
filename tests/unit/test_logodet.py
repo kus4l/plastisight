@@ -151,3 +151,23 @@ def test_progress_output(tmp_path, capsys):
     check_folder(root, verbose=True)
     out = capsys.readouterr().out
     assert "scanning annotation files" in out and "(done)" in out
+
+
+def test_suggest_brand_folders():
+    from plastisight.data.logodet import suggest_brand_folders
+
+    folders = ["Pepsi Max", "PEPSICO", "Pringle", "Lay's Classic", "Sprit", "Acme"]
+    assert suggest_brand_folders("pepsi", folders)[:2] == ["PEPSICO", "Pepsi Max"]
+    assert "Pringle" in suggest_brand_folders("Pringles", folders)
+    assert "Lay's Classic" in suggest_brand_folders("lays", folders)
+    assert suggest_brand_folders("zzz", folders) == []
+
+
+def test_reserved_name_report(tmp_path):
+    from plastisight.data.logodet import reserved_name_report
+
+    root = make_logodet(tmp_path / "ld", images_per_brand=1)
+    (root / "Drinks" / "Pepsi").rename(root / "Drinks" / "Pepsi Cola")
+    rep = reserved_name_report(root, {"pepsi": ["Pepsi"], "coca_cola": ["Coca-Cola"]})
+    assert rep["coca_cola"]["found"] == ["Coca-Cola"]
+    assert rep["pepsi"]["found"] == [] and "Pepsi Cola" in rep["pepsi"]["suggestions"]

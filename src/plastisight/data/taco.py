@@ -181,3 +181,26 @@ def draw_previews(out_dir: str | Path, n: int = 10, split: str = "val") -> list[
             im.save(dest, quality=85)
             written.append(dest)
     return written
+
+
+def yolo_dataset_version(dataset_yaml: str | Path) -> str:
+    """Fingerprint of a YOLO dataset (image names + label contents of both splits), used as
+    ``dataset_version`` in the experiment log. Line endings are normalized, so Windows and Mac
+    give the same value."""
+    import hashlib
+
+    import yaml
+
+    dataset_yaml = Path(dataset_yaml)
+    cfg = yaml.safe_load(dataset_yaml.read_text(encoding="utf-8"))
+    root = Path(cfg.get("path") or dataset_yaml.parent)
+    h = hashlib.sha256()
+    for split in ("train", "val"):
+        img_dir = root / cfg[split]
+        label_dir = root / str(cfg[split]).replace("images", "labels", 1)
+        for img in sorted(p.name for p in img_dir.glob("*.jpg")):
+            h.update(f"{split}/{img}\n".encode())
+            label = label_dir / (Path(img).stem + ".txt")
+            if label.is_file():
+                h.update(label.read_bytes().replace(b"\r\n", b"\n"))
+    return f"{dataset_yaml.stem}-{h.hexdigest()[:12]}"
