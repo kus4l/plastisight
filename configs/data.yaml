@@ -1,0 +1,30 @@
+# Dataset locations and split settings (Step 3). Paths are relative to the repository root and
+# all live under data/, which is gitignored.
+data:
+  taco:
+    repo_url: https://github.com/pedropro/TACO
+    repo_dir: data/taco/repo          # git clone target; images are downloaded into repo_dir/data
+    out_dir: data/taco_yolo           # YOLO-format copy used for detector training
+    val_fraction: 0.15                # image-level split; TACO photos are all different scenes
+    max_side: 2048                    # longer images are downscaled (YOLO trains at <= 1024 px)
+
+  logodet:
+    root: data/LogoDet-3K             # unzip the official download here (Category/Brand/*.jpg+xml)
+    crops_dir: data/logodet_crops     # per-brand logo crops + crops.csv + brand_split.csv
+    min_crop_side: 16                 # skip logo boxes smaller than this (pixels)
+    pad_fraction: 0.05                # add 5% context around each logo box
+    val_brand_fraction: 0.10          # brands used for model selection while training
+    test_brand_fraction: 0.10         # held-out brands, never seen in training (open-set test)
+
+  # Item-level partitions for manifests (decision D005). Provisional values; see decisions D017.
+  splits:
+    fractions: {train: 0.40, val: 0.15, calib: 0.20, test: 0.25}
+
+  # Temporary development set: for testing code only, never for evaluation claims.
+  devset:
+    out_dir: data/dev
+    images_per_brand: 12              # query images per brands.yaml brand
+    gallery_per_brand: 5              # LogoDet images per brand cropped into the reference gallery
+    unknown_images: 24                # images of other brands, labelled "unknown"
+
+  gallery_dir: data/gallery           # reference logo gallery (local only, never committed)
