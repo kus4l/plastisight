@@ -52,7 +52,12 @@ def git_info(repo: Path = REPO_ROOT) -> dict:
     def _run(*args: str) -> str | None:
         try:
             out = subprocess.run(
-                ["git", *args], cwd=repo, capture_output=True, text=True, timeout=10
+                ["git", *args],
+                cwd=repo,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
             )
         except (OSError, subprocess.SubprocessError):
             return None

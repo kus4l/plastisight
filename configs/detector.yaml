@@ -1,0 +1,41 @@
+# Item detector (Step 4). See docs/decisions.md D022-D025.
+detector:
+  backend: yolo                  # yolo | whole_image (ablation: skip localization)
+  weights: models/detector/best.pt   # written by scripts/train_detector.py
+  imgsz: 1024                    # inference size (longer side, aspect ratio kept by letterbox)
+  conf: 0.25                     # minimum detection confidence
+  iou: 0.5                       # NMS overlap threshold
+  max_detections: 5              # keep at most this many items per photo
+  min_box_fraction: 0.002        # ignore boxes smaller than 0.2% of the photo (D029)
+  crop_pad_fraction: 0.05        # add 5% context around each crop for OCR/logo streams
+
+  train:
+    model: yolo11s.pt            # COCO-pretrained YOLO11 small; yolo26s.pt is the newer option
+    data: data/taco_yolo/taco.yaml
+    imgsz: 1024                  # largest size that fits the RTX 2060 (6 GB) with yolo11s
+    epochs: 100
+    patience: 20                 # stop if val mAP has not improved for 20 epochs
+    batch: -1                    # -1 = AutoBatch: largest batch using ~60% of GPU memory
+    optimizer: auto
+    cos_lr: true
+    amp: true                    # mixed precision: faster and less memory on the RTX 2060
+    fraction: 1.0                # share of training images to use (lower only for smoke tests)
+    # Geometric augmentation done by Ultralytics (moves boxes with the image). Training only.
+    degrees: 15.0
+    perspective: 0.0005
+    shear: 2.0
+    fliplr: 0.5
+    mosaic: 1.0
+    close_mosaic: 10             # turn mosaic off for the last 10 epochs
+    plots: true                  # training curves, PR curve, confusion matrix in runs/detector
+
+  # Degradation augmentation with albumentations. Training only (src/plastisight/detector/augment.py).
+  augment:
+    enabled: true
+    brightness_contrast: {p: 0.5, brightness: 0.3, contrast: 0.3}
+    motion_blur: {p: 0.2, blur_limit: [3, 11]}
+    defocus: {p: 0.15, radius: [2, 5]}
+    noise: {p: 0.2, std: [0.02, 0.08]}
+    jpeg: {p: 0.2, quality: [40, 90]}
+    glare: {p: 0.25, num: [1, 2], size: [0.1, 0.35], intensity: [0.5, 0.9]}
+    occlusion: {p: 0.3, holes: [1, 4], size: [0.05, 0.2]}

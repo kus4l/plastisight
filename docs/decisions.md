@@ -223,3 +223,118 @@ new entry that refers to the old one.
 - **Reason:** No preference was given, so the proposed defaults stand. A set with only `unknown`
   is still a confident answer at the chosen α. This will be revisited in Step 9 if reviewers should
   see such items.
+
+## D022 · 2026-12-24 · YOLO11s (COCO-pretrained) as the default detector; YOLO26s as an option
+
+- **Decision:** Fine-tune `yolo11s.pt` with Ultralytics 8.4. `yolo26s.pt` (Ultralytics' newest
+  family, also anchor-free and NMS-free) can be selected with `detector.train.model=yolo26s.pt`.
+- **Alternatives:** YOLO11n (smaller), YOLO11m (larger), YOLO26s, RT-DETR, Faster R-CNN.
+- **Reason:** "Small" is the largest size that trains comfortably at a high resolution on a 6 GB
+  GPU. The nano model is faster but less accurate on small or crumpled items, and the medium model
+  would force a much smaller image size. YOLO11 has been out longer, has more published
+  comparisons to cite, and its Ultralytics API is stable. YOLO26 is newer, with less independent
+  evaluation so far. Both run through the same code, so they can be compared later if time allows.
+  Transformer detectors and two-stage detectors are slower and need more memory.
+
+## D023 · 2026-12-24 · Train at 1024 px with AutoBatch and mixed precision
+
+- **Decision:** `imgsz: 1024` for training and inference, `batch: -1` (AutoBatch, about 60% of GPU
+  memory), `amp: true`, up to 100 epochs, early stopping after 20 epochs without improvement,
+  cosine learning rate.
+- **Alternatives:** 640 px (Ultralytics default); a fixed batch size.
+- **Reason:** The brief asks for the highest image size the hardware allows. Litter in TACO is often
+  small in large phone photos, so a higher resolution keeps detail. 1024 is a multiple of the
+  model stride (32). AutoBatch picks the largest batch that fits instead of guessing, and the
+  chosen batch is logged. Mixed precision roughly halves memory on the RTX 2060 (Turing has
+  FP16 tensor cores). If memory still runs out, `docs/detector.md` lists the fallbacks.
+
+## D024 · 2026-12-24 · Degradation augmentation split between Ultralytics and albumentations
+
+- **Decision:** Ultralytics' own `degrees/perspective/shear` handle the geometric changes.
+  albumentations handles brightness/contrast, motion and defocus blur, noise, JPEG artefacts,
+  partial occlusion and a custom `GlareHighlight`. These are passed through Ultralytics'
+  `augmentations=` argument, so they apply to training only. albumentations is pinned to 2.0.x.
+- **Alternatives:** Do everything in albumentations; write a custom Ultralytics dataset class;
+  `A.RandomSunFlare` for glare.
+- **Reason:** Ultralytics already moves the boxes correctly with its geometric transforms, so
+  doing them twice would distort images more than intended. The `augmentations=` argument is the
+  library's supported hook, which avoids subclassing internal classes that change between
+  versions. Sun flare imitates lens flare. The custom glare imitates the soft white reflections on
+  shiny plastic, is about 40 lines and has its own test. 2.0.x is the last MIT-licensed
+  albumentations release line.
+
+## D025 · 2026-12-24 · Detector output rules and the whole-image ablation backend
+
+- **Status:** the 1% minimum box area was lowered to 0.2% by D029.
+
+- **Decision:** `detect()` returns detections sorted by confidence. Boxes under 1% of the image are
+  dropped, at most 5 are kept, and crops are padded by 5%. If no box is left, the whole image is
+  returned with `confidence=0, is_fallback=True`. A `whole_image` backend (no localization) is
+  available behind the same interface.
+- **Alternatives:** Return an empty list (each later stage would then have to handle it); keep
+  only the top box.
+- **Reason:** The later stages always get at least one crop, which keeps the pipeline simple. The
+  0 confidence tells fusion that localization failed. Padding keeps logo and text edges that a
+  tight box would cut off. The `whole_image` backend makes "is localization worth it?" a one-line
+  config change.
+
+## D026 · 2026-12-24 · Detector mAP is measured on TACO val, which also drives early stopping
+
+- **Decision:** Report mAP@0.5 and mAP@0.5:0.95 on the TACO val split (as in the brief). The same
+  split chooses the best epoch.
+- **Alternatives:** A three-way TACO split (train/val/test) so the reported number is on images not
+  used for model selection.
+- **Reason:** The detector is a supporting stage, not the main contribution, and TACO has only 1,500
+  images. Note in the report that the val mAP may be slightly optimistic because it also picked the
+  epoch. **Open:** switch to a 70/15/15 TACO split if an unbiased detector number is wanted.
+
+## D027 · 2026-12-24 · Check that brands.yaml brands are found in LogoDet-3K
+
+- **Decision:** `prepare_logodet.py` now lists, for every `brands.yaml` brand, the LogoDet-3K
+  folders that match its `logodet_names`. For brands with no match, it suggests similar folder
+  names (by substring and close spelling).
+- **Alternatives:** Match brand names fuzzily and reserve them automatically.
+- **Reason:** A brand that exists under a different folder name would silently stay in the logo
+  training split, and later the "unseen brand" test would not really be unseen. Automatic fuzzy
+  reserving could wrongly hold out an unrelated brand (for example, "Pepsodent" for "pepsi"), so a
+  person confirms the names in `brands.yaml`.
+
+## D028 · 2026-12-24 · Guard against a silent CPU-only PyTorch on the GPU machine
+
+- **Decision:** Setup installs `torch==2.5.1` and `torchvision==0.20.1` together from the PyTorch
+  CUDA 12.1 index before the project extras. `check_env.py` warns, and `train_detector.py`
+  refuses to start (unless `--allow-cpu`), when `nvidia-smi` sees a GPU but PyTorch cannot use it.
+  Tests that run scripts decode their output as UTF-8.
+- **Alternatives:** Pin torch in `pyproject.toml`; trust the setup steps.
+- **Reason:** Installing Ultralytics without torchvision made pip replace the CUDA build with a
+  CPU-only build, with no error. Training would then run on the CPU and still log a "valid" run,
+  with CPU hardware and hours of wasted time. torch is not pinned in `pyproject.toml` because the
+  right build differs between the Windows PC (CUDA 12.1), the Mac (MPS) and Colab (preinstalled).
+
+## D029 · 2026-12-25 · Minimum box area lowered from 1% to 0.2% of the photo; confidence stays 0.25
+
+- **Decision:** `detector.min_box_fraction: 0.002` (was 0.01). `detector.conf` stays 0.25.
+- **Evidence:** logged run `f673aa0781ba` (`scripts/diagnose_detector.py`, all 225 TACO val images,
+  detector run `52fcc6c9f801`). At the old setting, 32% of photos fell back to the whole image:
+  11% because no box reached 0.25 confidence, and 21% because every confident box was under 1% of
+  the photo. In TACO val, 65% of annotated items and the largest item in 36% of photos are under 1%.
+
+  | conf | min area | fallback | top box hits an item | top box hits the largest item | top box wrong |
+  |---|---|---|---|---|---|
+  | 0.25 | 1% (old) | 0.32 | 0.53 | 0.44 | 0.15 |
+  | 0.25 | 0.2% (new) | 0.16 | 0.71 | 0.56 | 0.13 |
+  | 0.15 | 0.2% | 0.10 | 0.73 | 0.58 | 0.17 |
+  | 0.25 | 0% | 0.11 | 0.77 | 0.59 | 0.12 |
+
+  "Top box wrong" = 1 − fallback − hit: a crop that misses every real item (IoU < 0.5).
+- **Alternatives:** Lower conf to 0.15; remove the area filter (0%).
+- **Reason:** The size filter caused two thirds of the fallbacks. 0.2% halves the fallback rate,
+  raises the hit rate by 18 points and slightly lowers the wrong-crop rate. Lowering conf gains
+  only 2 more points of hit rate but raises the wrong-crop rate to 17%. A wrong crop is worse than a
+  fallback, because the whole photo still contains the item. 0% scores a little higher on TACO, but
+  0.2% is kept as a floor: on a typical 12 MP phone photo it is still a ~150 px square, which is
+  about the smallest region in which OCR and logo matching can work. Very small specks would only
+  give the streams noise. These settings were chosen on TACO val (the same split that picked the
+  best epoch), never on field data. Field photos show one item close up, so the fallback rate there
+  should be lower and needs to be measured again on the field data.
+

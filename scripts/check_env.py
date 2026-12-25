@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 
 from plastisight.config import load_config
-from plastisight.device import pick_device
+from plastisight.device import cuda_build_problem, pick_device
 from plastisight.runlog import git_info, hardware_info, package_versions
 
 
@@ -23,6 +23,9 @@ def main() -> None:
     print("Git:", git_info())
     versions = package_versions()
     print("Tracked libraries installed:", json.dumps(versions, indent=2) if versions else "none")
+    problem = cuda_build_problem()
+    if problem:
+        print(f"\nWARNING: {problem}")
     if "torch" not in versions:
         print("\nNote: PyTorch is not installed. That's fine for Steps 1-3; see docs/setup.md.")
 

@@ -14,6 +14,7 @@ training the logo model, so Recall@K on them measures how well the model handles
 from __future__ import annotations
 
 import csv
+import difflib
 import os
 import re
 import sys
@@ -329,3 +330,52 @@ def crop_statistics(crops: list[LogoCrop]) -> dict:
         **{f"brands_{s}": len(brands_per_split[s]) for s in BRAND_SPLITS},
         **{f"crops_{s}": crops_per_split[s] for s in BRAND_SPLITS},
     }
+
+
+def list_brand_folders(root: str | Path) -> dict[str, str]:
+    """Brand folder name -> category, read from the top two folder levels only (fast)."""
+    root = resolve_root(root)
+    result = {}
+    for cat in sorted(os.scandir(root), key=lambda e: e.name):
+        if not cat.is_dir():
+            continue
+        for brand in sorted(os.scandir(cat.path), key=lambda e: e.name):
+            if brand.is_dir():
+                result[brand.name] = cat.name
+    return result
+
+
+def suggest_brand_folders(wanted: str, folders: list[str], n: int = 6) -> list[str]:
+    """Folder names that look like ``wanted``: first those containing it (ignoring case and
+    punctuation), then close spellings. Used to fix ``logodet_names`` in brands.yaml."""
+    key = re.sub(r"[^a-z0-9]", "", wanted.lower())
+    if not key:
+        return []
+    squashed = {f: re.sub(r"[^a-z0-9]", "", f.lower()) for f in folders}
+    contains = sorted(f for f, sq in squashed.items() if key in sq or (sq and sq in key))
+    close = difflib.get_close_matches(key, list(squashed.values()), n=n, cutoff=0.75)
+    by_squash = {}
+    for f, sq in squashed.items():
+        by_squash.setdefault(sq, f)
+    out = contains + [by_squash[c] for c in close if by_squash[c] not in contains]
+    return out[:n]
+
+
+def reserved_name_report(root: str | Path, catalog_names: dict[str, list[str]]) -> dict:
+    """For each brands.yaml brand: which of its ``logodet_names`` exist as LogoDet-3K folders,
+    and suggestions when none do. ``catalog_names`` maps brand -> logodet_names."""
+    folders = list_brand_folders(root)
+    slugs = {slugify(f): f for f in folders}
+    report = {}
+    for brand, names in catalog_names.items():
+        found = sorted({slugs[slugify(n)] for n in names if slugify(n) in slugs})
+        entry = {"found": found}
+        if not found:
+            sugg: list[str] = []
+            for n in [brand, *names]:
+                for f in suggest_brand_folders(n, list(folders)):
+                    if f not in sugg:
+                        sugg.append(f)
+            entry["suggestions"] = sugg[:8]
+        report[brand] = entry
+    return report

@@ -29,7 +29,12 @@ FORBIDDEN_SUFFIXES = {
 def _tracked_files() -> list[str]:
     try:
         out = subprocess.run(
-            ["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+            ["git", "ls-files"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
         )
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("not inside a git checkout")

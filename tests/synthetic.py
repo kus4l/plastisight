@@ -8,10 +8,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# (category, brand folder name). The first six match logodet_names in configs/brands.yaml.
+# (category, brand folder name). Coca-Cola, pepsi jazz, pepsi lime and Nestle match
+# logodet_names in configs/brands.yaml; plain "Pepsi" does not (as in the real LogoDet-3K).
 LOGODET_BRANDS = [
     ("Drinks", "Coca-Cola"),
     ("Drinks", "Pepsi"),
+    ("Food", "pepsi jazz"),
+    ("Food", "pepsi lime"),
     ("Drinks", "Sprite"),
     ("Food", "Nestle"),
     ("Food", "Lay's"),
@@ -93,3 +96,27 @@ def make_taco(root: Path) -> tuple[Path, Path]:
     ann_path = images_root / "annotations.json"
     ann_path.write_text(json.dumps({"images": images, "annotations": anns, "categories": []}))
     return ann_path, images_root
+
+
+def make_yolo_dataset(root: Path, n_train: int = 8, n_val: int = 4) -> Path:
+    """Tiny single-class YOLO dataset: a red rectangle ("item") on a dark noisy background.
+    Returns the dataset YAML path."""
+    rng = np.random.default_rng(0)
+    for split, n in (("train", n_train), ("val", n_val)):
+        (root / "images" / split).mkdir(parents=True, exist_ok=True)
+        (root / "labels" / split).mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            img = rng.integers(0, 60, (96, 128, 3), dtype=np.uint8)
+            x1, y1 = int(rng.integers(5, 50)), int(rng.integers(5, 40))
+            w, h = int(rng.integers(30, 60)), int(rng.integers(25, 45))
+            img[y1 : y1 + h, x1 : x1 + w] = [220, 40, 40]
+            Image.fromarray(img).save(root / "images" / split / f"{i}.jpg")
+            (root / "labels" / split / f"{i}.txt").write_text(
+                f"0 {(x1 + w / 2) / 128:.4f} {(y1 + h / 2) / 96:.4f} {w / 128:.4f} {h / 96:.4f}\n"
+            )
+    yaml_path = root / "taco.yaml"
+    yaml_path.write_text(
+        f"path: {root.resolve().as_posix()}\ntrain: images/train\nval: images/val\n"
+        "names:\n  0: item\n"
+    )
+    return yaml_path

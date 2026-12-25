@@ -23,6 +23,7 @@ from plastisight.data.logodet import (
     check_folder,
     crop_logos,
     crop_statistics,
+    reserved_name_report,
     slugify,
     split_brands,
     write_crops_csv,
@@ -47,13 +48,26 @@ def main() -> int:
         return 1
     print("LogoDet-3K folder check:")
     print(json.dumps(summary, indent=2))
+
+    # Brands in brands.yaml must be found so they can be held out of logo-model training.
+    catalog = load_brands(CONFIG_DIR / "brands.yaml")
+    names = {b.name: b.logodet_names for b in catalog.brands if b.logodet_names}
+    report = reserved_name_report(root, names)
+    missing = {b: r for b, r in report.items() if not r["found"]}
+    print("\nbrands.yaml brands found in LogoDet-3K (held out of training):")
+    for b, r in report.items():
+        print(f"  {b:<15} {', '.join(r['found']) if r['found'] else 'NOT FOUND'}")
+    if missing:
+        print("\nNot found. If one of these folders is the same brand, add its exact name to")
+        print("logodet_names in configs/brands.yaml and run this script again:")
+        for b, r in missing.items():
+            print(f"  {b:<15} similar folders: {r['suggestions'] or 'none'}")
     if args.check_only:
         return 0
 
     print("\nCropping logos (existing crops are reused) ...")
     crops, problems = crop_logos(root, out, ld["min_crop_side"], ld["pad_fraction"], verbose=True)
 
-    catalog = load_brands(CONFIG_DIR / "brands.yaml")
     reserved_names = {slugify(n) for b in catalog.brands for n in b.logodet_names}
     brand_category = {c.brand: c.category for c in crops}
     reserved = {b for b in brand_category if b in reserved_names}
