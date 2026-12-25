@@ -48,13 +48,15 @@ See decision D011 in `docs/decisions.md` for why we use native Windows. All comm
 6. **PyTorch with CUDA. Install torch and torchvision together, before anything else.**
    ```powershell
    pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
-   pip install -e ".[dev,ml]"
+   pip install -e ".[dev,ml]" -c constraints\torch-cu121.txt
    python -c "import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.cuda.is_available())"
    ```
    This should print `2.5.1+cu121 0.20.1+cu121 True`. **Why both at once:** Ultralytics needs
    torchvision. If torchvision is missing, pip fetches the newest one from PyPI, and that one
    requires a newer torch, so pip replaces your CUDA torch with a **CPU-only** build without
    asking. `python scripts/check_env.py` and `train_detector.py` now warn about this.
+   **From Step 5 on, add `-c constraints\torch-cu121.txt` to every `pip install` on the PC.** It
+   forbids pip from changing torch or torchvision; pip stops with an error instead (D032).
 7. **Every new PowerShell window:** `cd C:\fyp\plastisight` then `.\.venv\Scripts\Activate.ps1`.
 
 ### Fix: CUDA not available
@@ -81,8 +83,8 @@ this build, because the installed versions already satisfy every requirement.
 - **Paths.** The code uses `pathlib` everywhere, so `data/taco` works on Windows. In configs and
   command-line overrides, write Windows paths with forward slashes, for example
   `paths.data_dir=D:/plastisight-data`; backslashes also work but are easier to get wrong.
-- **OCR.** EasyOCR installs with pip on Windows. PaddleOCR also has Windows wheels, but its GPU
-  build is fussier on Windows, so in Step 5 we will compare both on CPU first.
+- **OCR.** EasyOCR goes into the main `.venv` (with the constraints file). PaddleOCR goes into its
+  own `.venv-paddle`, because it brings its own OpenCV. See [text.md](text.md).
 - **WSL2 (optional).** If something Linux-only ever blocks you, WSL2 with Ubuntu is still a
   fallback; the repo and configs work unchanged there.
 
@@ -129,6 +131,7 @@ and installed library versions. It does not write to the experiment log.
 | Extra | Installs | When |
 |---|---|---|
 | `dev` | pytest, ruff | everywhere |
-| `ml` | ultralytics, timm, pytorch-metric-learning, faiss-cpu, albumentations, scikit-learn, opencv, rapidfuzz | training / inference machines |
-| `ocr-easy`, `ocr-paddle` | EasyOCR / PaddleOCR | Step 5 (we compare both, then keep one) |
+| `ml` | ultralytics, timm, pytorch-metric-learning, faiss-cpu, albumentations, scikit-learn, opencv | training / inference machines |
+| `ocr-easy` | EasyOCR | Step 5, main environment, with `-c constraints\torch-cu121.txt` |
+| `ocr-paddle` | PaddleOCR + PaddlePaddle (CPU) | Step 5 comparison, separate `.venv-paddle` only |
 | `app` | FastAPI, SQLAlchemy, Jinja2, uvicorn | dashboard (Step 10) |

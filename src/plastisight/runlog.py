@@ -38,6 +38,7 @@ TRACKED_PACKAGES = [
     "faiss-cpu",
     "easyocr",
     "paddleocr",
+    "paddlepaddle",
     "rapidfuzz",
     "scikit-learn",
     "albumentations",

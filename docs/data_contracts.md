@@ -71,7 +71,7 @@ and Mac line endings give the same hash.
 | Object | Produced by | Key fields | Rules enforced |
 |---|---|---|---|
 | `Detection` | detector | `box` (x1, y1, x2, y2 px), `confidence`, `crop` (H×W×3 uint8), `is_fallback` | Box has positive size; confidence in [0, 1]; crop is not saved to JSON. |
-| `TextResult` | text stream | `tokens` (OCR text + confidence), `matches` (lexicon hits), `brand_scores`, `reliability` (mean OCR confidence, best match score, margin, token count) | Scores in [0, 1], sorted best-first, one per brand; `TextResult.empty()` when no text is found. |
+| `TextResult` | text stream | `tokens` (OCR text + confidence), `matches` (lexicon hits: brand, alias, OCR text, similarity, `ocr_confidence`), `brand_scores`, `reliability` (mean OCR confidence, best match score, margin, token count) | Scores in [0, 1], sorted best-first, one per brand; `TextResult.empty()` when no text is found. Brand scores are text similarity only; OCR confidence is kept separately (D034). |
 | `LogoResult` | logo stream | `brand_scores` (cosine similarity), `margin`, `retrieved_ids` | Similarities in [-1, 1], sorted; margin must equal top-1 minus top-2. Use `LogoResult.from_scores` so it is computed for you. |
 | `FusedResult` | fusion | `probs` (includes `unknown`), `text_weight` w, `text_scores`, `logo_scores` | Probabilities in [0, 1] and summing to 1. |
 | `GateDecision` | gate | `prediction_set`, `decision`, `alpha`, `message` | One brand means `accept`; empty or several brands means `defer`. Any other combination is rejected. |

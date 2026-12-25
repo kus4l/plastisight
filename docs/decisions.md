@@ -338,3 +338,67 @@ new entry that refers to the old one.
   best epoch), never on field data. Field photos show one item close up, so the fallback rate there
   should be lower and needs to be measured again on the field data.
 
+## D030 · 2026-12-25 · Pretrained OCR behind one interface; EasyOCR and PaddleOCR compared before choosing
+
+- **Decision:** The text stream uses a pretrained OCR engine with no fine-tuning, behind
+  `OcrEngine.read(image) -> list[OcrToken]`. Two adapters exist: EasyOCR 1.7.2 (PyTorch) and
+  PaddleOCR 3.8 (PaddlePaddle 3.3, CPU build). The engine is chosen from a logged run of
+  `scripts/compare_ocr.py`, not decided in advance. `configs/text.yaml` defaults to `easyocr`
+  until that run exists. PaddleOCR lives in a separate virtual environment, `.venv-paddle`.
+- **Alternatives:** Fine-tune a recognizer on packaging text; Tesseract; one shared environment
+  for both engines.
+- **Reason:** There is no labelled packaging-text data for fine-tuning, and the brief says
+  pretrained OCR. Tesseract is weak on curved, photographed scene text. PaddleOCR 3.8 installs
+  `opencv-contrib-python` and its own CUDA libraries. Next to Ultralytics' OpenCV and the CUDA 12.1
+  PyTorch, that risks the kind of silent replacement seen in D028. A separate environment costs
+  one extra setup step and removes that risk.
+
+## D031 · 2026-12-25 · Lexicon matching rules; min_score 0.80 is provisional
+
+- **Decision:** OCR text is normalized with the same `normalize_text` as `brands.yaml`. Candidates
+  are single tokens and runs of up to 3 neighbouring tokens, each also with look-alike digits read
+  as letters (`0`→o, `1`→l or i, …). Similarity is the rapidfuzz Indel ratio, with and without
+  spaces. An alias found inside a longer word scores the partial ratio × 0.95. Aliases shorter than
+  5 letters must match exactly. A brand counts if its score is ≥ `min_score` = 0.80. Each brand
+  keeps its best match.
+- **Alternatives:** Plain Levenshtein distance with a fixed number of edits; `token_set_ratio`;
+  matching per token only.
+- **Reason:** These rules cover the failure cases in the brief (`C0ca-Cola`, `NESTLF`, partial
+  words) and the ones seen on packaging (split and run-together words), which are all tested. The
+  short-alias rule exists because one edit on a 4-letter word already gives 0.80 (`always` vs
+  `lays`). 0.80 is a hand-picked starting value. It will be tuned on the val partition only (never
+  calib or test) once field data exists, and the result will be recorded here.
+
+## D032 · 2026-12-25 · A pip constraints file protects the CUDA PyTorch build
+
+- **Decision:** `constraints/torch-cu121.txt` pins `torch==2.5.1` and `torchvision==0.20.1`. Every
+  pip install on the Windows PC adds `-c constraints\torch-cu121.txt`.
+- **Alternatives:** Pin torch in `pyproject.toml`; install EasyOCR with `--no-deps`.
+- **Reason:** EasyOCR depends on torch and torchvision, as Ultralytics does. A constraint does not
+  install anything. It only forbids other versions, and the installed `+cu121` builds satisfy
+  `==2.5.1`, so pip keeps them. If a package ever needed another torch, pip stops with an error
+  instead of replacing the CUDA build. A pin in `pyproject.toml` would break the Mac and Colab
+  (D028). `--no-deps` would skip EasyOCR's other dependencies.
+
+## D033 · 2026-12-25 · OCR preprocessing: upscale small crops; glare reduction off by default
+
+- **Decision:** Crops are resized so the shorter side is at least 320 px and the longer side at
+  most 1600 px. Token boxes are mapped back to crop coordinates. Glare reduction (inpaint very
+  bright, colourless pixels, then CLAHE) is available behind `text.preprocess.glare_reduction`
+  and is **off** by default.
+- **Alternatives:** No resizing; glare reduction always on.
+- **Reason:** About two thirds of TACO items are under 1% of the photo (D029), so many crops are
+  small, and OCR models read text much better when letters are a few dozen pixels tall. Glare
+  reduction can recover text under a highlight but can also smear thin letters. It is measured both
+  ways (`compare_ocr.py` with the flag on and off; ablation in Step 7) before it is ever turned on.
+
+## D034 · 2026-12-25 · Text brand score = text similarity; OCR confidence kept separate
+
+- **Decision:** `BrandScore.score` from the text stream is the fuzzy similarity only. The OCR
+  engine's confidence travels separately: a new field `LexiconMatch.ocr_confidence` (lowest
+  confidence of the tokens that formed the match) and `TextReliability.mean_ocr_confidence`.
+- **Alternatives:** Multiply similarity by OCR confidence here.
+- **Reason:** Fusion (Step 8) fits per-instance weights from reliability signals on train/val
+  data. Mixing the two with a hand-picked formula here would hide one signal from it and add an
+  untuned parameter. The contract change was additive. Only one test constructed `LexiconMatch`
+  and it was updated.

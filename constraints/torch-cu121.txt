@@ -1,0 +1,10 @@
+# Pip constraints for the Windows PC (RTX 2060, CUDA 12.1). Use with every pip install there:
+#
+#   pip install -e ".[ocr-easy]" -c constraints/torch-cu121.txt
+#
+# These lines do not install anything. They tell pip that torch and torchvision must stay at these
+# versions. The installed CUDA builds (2.5.1+cu121, 0.20.1+cu121) satisfy them, so pip keeps them.
+# If a package would need a different torch, pip stops with an error instead of silently
+# replacing the CUDA build with a CPU-only one (decision D028, D032).
+torch==2.5.1
+torchvision==0.20.1

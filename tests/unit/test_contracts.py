@@ -140,7 +140,13 @@ def test_text_result_full():
     t = TextResult(
         tokens=[OcrToken(text="C0ca-Cola", confidence=0.8)],
         matches=[
-            LexiconMatch(brand="coca_cola", alias="coca cola", ocr_text="coca cola", score=0.95)
+            LexiconMatch(
+                brand="coca_cola",
+                alias="coca cola",
+                ocr_text="coca cola",
+                score=0.95,
+                ocr_confidence=0.8,
+            )
         ],
         brand_scores=[
             BrandScore(brand="coca_cola", score=0.95),

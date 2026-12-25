@@ -1,0 +1,33 @@
+# Text stream (Step 5): OCR on each crop, then fuzzy matching against the brands.yaml lexicon.
+# See docs/text.md and decisions D030-D034.
+text:
+  enabled: true                 # false = text stream switched off (ablation): always empty result
+  engine: easyocr               # easyocr | paddleocr | none
+  min_token_confidence: 0.10    # drop OCR tokens the engine itself is less sure of than this
+
+  preprocess:
+    min_side: 320               # upscale crops whose shorter side is below this (0 = never)
+    max_side: 1600              # downscale crops whose longer side is above this (0 = never)
+    glare_reduction: false      # optional: inpaint specular highlights, then local contrast (CLAHE)
+    glare:
+      value_threshold: 235      # a pixel is glare when it is this bright (HSV value, 0-255) ...
+      saturation_max: 40        # ... and this colourless (HSV saturation, 0-255)
+      dilate_px: 3              # grow the glare mask by this many pixels to cover its halo
+      inpaint_radius: 5
+      clahe_clip: 2.0           # 0 = skip the contrast step
+
+  match:
+    min_score: 0.80             # PROVISIONAL (D031): fuzzy score needed to count as a brand hit
+    short_alias_len: 5          # aliases shorter than this (coke, lays) must match exactly
+    embedded_penalty: 0.95      # alias found inside a longer word ("cocacolazero") scores x0.95
+    max_ngram: 3                # also try 2 and 3 neighbouring OCR tokens joined ("coca" + "cola")
+    fix_digits: true            # also try reading digits as look-alike letters (C0ca -> Coca)
+
+  easyocr:
+    languages: [en]             # EasyOCR language codes; add "ta" for Tamil if needed
+    model_dir: models/ocr/easyocr   # weights are downloaded here on first use (gitignored)
+    decoder: greedy             # greedy | beamsearch | wordbeamsearch
+
+  paddleocr:
+    lang: en
+    textline_orientation: true  # detect upside-down text lines (common on crushed bottles)

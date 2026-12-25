@@ -231,6 +231,9 @@ class LexiconMatch(_Contract):
     alias: str = Field(description="The alias in brands.yaml that matched")
     ocr_text: str = Field(description="The (normalized) OCR text that matched it")
     score: float = Field(ge=0.0, le=1.0, description="Fuzzy match score scaled to 0-1")
+    ocr_confidence: float = Field(
+        ge=0.0, le=1.0, description="Lowest OCR confidence of the tokens that formed ocr_text"
+    )
 
 
 class TextReliability(_Contract):
