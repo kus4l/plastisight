@@ -265,6 +265,8 @@ new entry that refers to the old one.
 
 ## D025 · 2026-12-24 · Detector output rules and the whole-image ablation backend
 
+- **Status:** the 1% minimum box area was lowered to 0.2% by D029.
+
 - **Decision:** `detect()` returns detections sorted by confidence. Boxes under 1% of the image are
   dropped, at most 5 are kept, and crops are padded by 5%. If no box is left, the whole image is
   returned with `confidence=0, is_fallback=True`. A `whole_image` backend (no localization) is
@@ -308,4 +310,31 @@ new entry that refers to the old one.
   CPU-only build, with no error. Training would then run on the CPU and still log a "valid" run,
   with CPU hardware and hours of wasted time. torch is not pinned in `pyproject.toml` because the
   right build differs between the Windows PC (CUDA 12.1), the Mac (MPS) and Colab (preinstalled).
+
+## D029 · 2026-12-25 · Minimum box area lowered from 1% to 0.2% of the photo; confidence stays 0.25
+
+- **Decision:** `detector.min_box_fraction: 0.002` (was 0.01). `detector.conf` stays 0.25.
+- **Evidence:** logged run `f673aa0781ba` (`scripts/diagnose_detector.py`, all 225 TACO val images,
+  detector run `52fcc6c9f801`). At the old setting, 32% of photos fell back to the whole image:
+  11% because no box reached 0.25 confidence, and 21% because every confident box was under 1% of
+  the photo. In TACO val, 65% of annotated items and the largest item in 36% of photos are under 1%.
+
+  | conf | min area | fallback | top box hits an item | top box hits the largest item | top box wrong |
+  |---|---|---|---|---|---|
+  | 0.25 | 1% (old) | 0.32 | 0.53 | 0.44 | 0.15 |
+  | 0.25 | 0.2% (new) | 0.16 | 0.71 | 0.56 | 0.13 |
+  | 0.15 | 0.2% | 0.10 | 0.73 | 0.58 | 0.17 |
+  | 0.25 | 0% | 0.11 | 0.77 | 0.59 | 0.12 |
+
+  "Top box wrong" = 1 − fallback − hit: a crop that misses every real item (IoU < 0.5).
+- **Alternatives:** Lower conf to 0.15; remove the area filter (0%).
+- **Reason:** The size filter caused two thirds of the fallbacks. 0.2% halves the fallback rate,
+  raises the hit rate by 18 points and slightly lowers the wrong-crop rate. Lowering conf gains
+  only 2 more points of hit rate but raises the wrong-crop rate to 17%. A wrong crop is worse than a
+  fallback, because the whole photo still contains the item. 0% scores a little higher on TACO, but
+  0.2% is kept as a floor: on a typical 12 MP phone photo it is still a ~150 px square, which is
+  about the smallest region in which OCR and logo matching can work. Very small specks would only
+  give the streams noise. These settings were chosen on TACO val (the same split that picked the
+  best epoch), never on field data. Field photos show one item close up, so the fallback rate there
+  should be lower and needs to be measured again on the field data.
 

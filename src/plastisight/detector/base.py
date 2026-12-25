@@ -47,7 +47,7 @@ def postprocess(
     boxes: np.ndarray,
     scores: np.ndarray,
     max_detections: int = 5,
-    min_box_fraction: float = 0.01,
+    min_box_fraction: float = 0.002,
     pad_fraction: float = 0.05,
 ) -> list[Detection]:
     """Turn raw boxes and scores into ``Detection`` objects.
@@ -87,7 +87,7 @@ class Detector(ABC):
         """Return (boxes as N x 4 xyxy pixels, scores as N) for an RGB uint8 image."""
 
     def __init__(
-        self, max_detections: int = 5, min_box_fraction: float = 0.01, pad_fraction: float = 0.05
+        self, max_detections: int = 5, min_box_fraction: float = 0.002, pad_fraction: float = 0.05
     ):
         self.max_detections = max_detections
         self.min_box_fraction = min_box_fraction

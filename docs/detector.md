@@ -19,7 +19,7 @@ detections = detector.detect(load_rgb("photo.jpg"))  # list[Detection], best fir
   `is_fallback`.
 - If nothing is found, you get **one** detection covering the whole photo, with
   `is_fallback=True` and `confidence=0`. That is not an error.
-- Boxes smaller than 1% of the photo are ignored, at most 5 items are kept, and every crop gets 5%
+- Boxes smaller than 0.2% of the photo are ignored (D029), at most 5 items are kept, and every crop gets 5%
   extra context.
 - Setting `detector.backend=whole_image` skips localization entirely. This is the ablation for
   "is the detector worth it?".
