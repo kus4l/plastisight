@@ -338,3 +338,178 @@ new entry that refers to the old one.
   best epoch), never on field data. Field photos show one item close up, so the fallback rate there
   should be lower and needs to be measured again on the field data.
 
+## D030 · 2026-12-25 · Pretrained OCR behind one interface; EasyOCR and PaddleOCR compared before choosing
+
+- **Decision:** The text stream uses a pretrained OCR engine with no fine-tuning, behind
+  `OcrEngine.read(image) -> list[OcrToken]`. Two adapters exist: EasyOCR 1.7.2 (PyTorch) and
+  PaddleOCR 3.8 (PaddlePaddle 3.3, CPU build). The engine is chosen from a logged run of
+  `scripts/compare_ocr.py`, not decided in advance. `configs/text.yaml` defaults to `easyocr`
+  until that run exists. PaddleOCR lives in a separate virtual environment, `.venv-paddle`.
+- **Alternatives:** Fine-tune a recognizer on packaging text; Tesseract; one shared environment
+  for both engines.
+- **Reason:** There is no labelled packaging-text data for fine-tuning, and the brief says
+  pretrained OCR. Tesseract is weak on curved, photographed scene text. PaddleOCR 3.8 installs
+  `opencv-contrib-python` and its own CUDA libraries. Next to Ultralytics' OpenCV and the CUDA 12.1
+  PyTorch, that risks the kind of silent replacement seen in D028. A separate environment costs
+  one extra setup step and removes that risk.
+
+## D031 · 2026-12-25 · Lexicon matching rules; min_score 0.80 is provisional
+
+- **Decision:** OCR text is normalized with the same `normalize_text` as `brands.yaml`. Candidates
+  are single tokens and runs of up to 3 neighbouring tokens, each also with look-alike digits read
+  as letters (`0`→o, `1`→l or i, …). Similarity is the rapidfuzz Indel ratio, with and without
+  spaces. An alias found inside a longer word scores the partial ratio × 0.95. Aliases shorter than
+  5 letters must match exactly. A brand counts if its score is ≥ `min_score` = 0.80. Each brand
+  keeps its best match.
+- **Alternatives:** Plain Levenshtein distance with a fixed number of edits; `token_set_ratio`;
+  matching per token only.
+- **Reason:** These rules cover the failure cases in the brief (`C0ca-Cola`, `NESTLF`, partial
+  words) and the ones seen on packaging (split and run-together words), which are all tested. The
+  short-alias rule exists because one edit on a 4-letter word already gives 0.80 (`always` vs
+  `lays`). 0.80 is a hand-picked starting value. It will be tuned on the val partition only (never
+  calib or test) once field data exists, and the result will be recorded here.
+
+## D032 · 2026-12-25 · A pip constraints file protects the CUDA PyTorch build
+
+- **Decision:** `constraints/torch-cu121.txt` pins `torch==2.5.1` and `torchvision==0.20.1`. Every
+  pip install on the Windows PC adds `-c constraints\torch-cu121.txt`.
+- **Alternatives:** Pin torch in `pyproject.toml`; install EasyOCR with `--no-deps`.
+- **Reason:** EasyOCR depends on torch and torchvision, as Ultralytics does. A constraint does not
+  install anything. It only forbids other versions, and the installed `+cu121` builds satisfy
+  `==2.5.1`, so pip keeps them. If a package ever needed another torch, pip stops with an error
+  instead of replacing the CUDA build. A pin in `pyproject.toml` would break the Mac and Colab
+  (D028). `--no-deps` would skip EasyOCR's other dependencies.
+
+## D033 · 2026-12-25 · OCR preprocessing: upscale small crops; glare reduction off by default
+
+- **Decision:** Crops are resized so the shorter side is at least 320 px and the longer side at
+  most 1600 px. Token boxes are mapped back to crop coordinates. Glare reduction (inpaint very
+  bright, colourless pixels, then CLAHE) is available behind `text.preprocess.glare_reduction`
+  and is **off** by default.
+- **Alternatives:** No resizing; glare reduction always on.
+- **Reason:** About two thirds of TACO items are under 1% of the photo (D029), so many crops are
+  small, and OCR models read text much better when letters are a few dozen pixels tall. Glare
+  reduction can recover text under a highlight but can also smear thin letters. It is measured both
+  ways (`compare_ocr.py` with the flag on and off; ablation in Step 7) before it is ever turned on.
+
+## D034 · 2026-12-25 · Text brand score = text similarity; OCR confidence kept separate
+
+- **Decision:** `BrandScore.score` from the text stream is the fuzzy similarity only. The OCR
+  engine's confidence travels separately: a new field `LexiconMatch.ocr_confidence` (lowest
+  confidence of the tokens that formed the match) and `TextReliability.mean_ocr_confidence`.
+- **Alternatives:** Multiply similarity by OCR confidence here.
+- **Reason:** Fusion (Step 8) fits per-instance weights from reliability signals on train/val
+  data. Mixing the two with a hand-picked formula here would hide one signal from it and add an
+  untuned parameter. The contract change was additive. Only one test constructed `LexiconMatch`
+  and it was updated.
+
+## D035 · 2026-12-25 · Glare mask keeps only thick blobs, so white lettering is never inpainted
+
+- **Decision:** A pixel counts as glare only if it is very bright, nearly colourless **and** part
+  of a blob that survives a morphological opening with a disc 8% of the crop's shorter side wide
+  (`text.preprocess.glare.min_blob_fraction: 0.08`). Glare reduction stays off by default.
+- **Evidence:** In the student's dev-set runs, glare reduction dropped "right brand" from 0.50
+  (run `e3003967022a`) to 0.06 (run `cbc0d8eaf1ee`), and "no text" rose from 0.03 to 0.48. This
+  was a flaw in the method, not a real effect of reducing glare. White print on a red Coca-Cola
+  label is exactly as bright and colourless as a highlight, so the first version inpainted the
+  letters away. Rendered white "Coca-Cola" on red: EasyOCR read it with glare reduction off and
+  found nothing with the old mask. With the new mask nothing is inpainted on lettering at three
+  font sizes, while a solid highlight blob is still found (unit test).
+- **Alternatives:** Only CLAHE, with no inpainting; a learned highlight-removal model.
+- **Reason:** Shape is the simplest cue that separates the two. Letter strokes are thin and
+  highlights are solid. The cost: highlights narrower than 8% of the crop are left alone, and a very
+  tight crop of huge bold letters could still be masked. The flag stays off until a new comparison
+  run shows it helps.
+
+## D036 · 2026-12-25 · PaddleOCR runs with oneDNN off on the CPU
+
+- **Decision:** `PaddleOCR(..., enable_mkldnn=False)` (`text.paddleocr.enable_mkldnn: false`).
+  PaddlePaddle stays at 3.3.x.
+- **Evidence:** On the student's PC, PaddleOCR 3.8.0 with PaddlePaddle 3.3.1 (CPU) loaded its
+  models and then crashed on the first image with `NotImplementedError: ConvertPirAttribute2
+  RuntimeAttribute not support [pir::ArrayAttribute<pir::DoubleAttribute>]` in
+  `onednn_instruction.cc`. This is a known PaddlePaddle 3.3.0/3.3.1 bug in oneDNN CPU inference
+  ([Paddle issue 77340](https://github.com/PaddlePaddle/Paddle/issues/77340),
+  [PaddleOCR issue 17539](https://github.com/PaddlePaddle/PaddleOCR/issues/17539)). The fix is
+  merged upstream but was not in a PyPI release when checked.
+- **Alternatives:** Downgrade to `paddlepaddle==3.2.2`, which users report works. Setting the
+  `FLAGS_use_mkldnn=0` environment variable is reported not to help.
+- **Reason:** Turning oneDNN off needs no reinstall and keeps the newest models. Users report it is
+  3-6× slower on the CPU, so PaddleOCR's speed in the comparison understates what it can do. If
+  PaddleOCR wins on accuracy, 3.2.2 with oneDNN on (or the GPU build) is the next thing to try.
+
+## D037 · 2026-12-25 · PP-OCR chosen; run through RapidOCR (ONNX Runtime) in the main environment
+
+- **Decision:** The text stream uses the PP-OCR models (PP-OCRv6), as chosen by the student after
+  the comparison. In the pipeline they run through RapidOCR 3.10 on ONNX Runtime (CPU)
+  (`text.engine: rapidocr`), inside the main `.venv`. PaddleOCR in `.venv-paddle` stays as the
+  reference implementation. This choice holds only if a logged RapidOCR run on the same dev set
+  matches PaddleOCR's accuracy. If it does not, the fallback is an OCR worker process running in
+  `.venv-paddle`, called from the main pipeline.
+- **Evidence:** Dev-set comparison (engineering use only, not results): "right brand" was 0.94 for
+  PaddleOCR (run `34f3b256cf28`), 0.50 for EasyOCR (run `e3003967022a`) and 0.56 for EasyOCR with
+  the fixed glare reduction (run `80e9fbc59d04`). PaddleOCR named no wrong brand. It took 5247 ms per
+  image on the CPU with oneDNN off (D036). EasyOCR took 87 ms on the GPU.
+- **Alternatives:** (a) Keep PaddleOCR and run it as a worker process from `.venv-paddle`.
+  (b) Install PaddlePaddle in the main environment. (c) PaddlePaddle 3.2.2 with oneDNN on.
+- **Reason:** The detector and logo stream need PyTorch and the final pipeline must run all
+  stages together. RapidOCR runs the same PP-OCR weights converted to ONNX and needs neither
+  PaddlePaddle nor PyTorch. Its dependencies (onnxruntime, opencv-python-headless, shapely,
+  pyclipper, omegaconf) do not touch torch, and the torch constraints file guards the install
+  anyway. ONNX Runtime has no oneDNN crash and is expected to be much faster on the CPU, but that is
+  measured, not assumed. Option (b) risks the OpenCV and CUDA clashes that D030 avoided. Option (a)
+  works but adds a second process to start and keep in sync. Option (c) may not support PP-OCRv6
+  models, and it does not fix the split environments.
+
+## D038 · 2026-12-25 · How RapidOCR speed is tuned (settings decided by a logged grid run)
+
+- **Decision:** `scripts/ocr_speed_grid.py` runs a fixed set of RapidOCR settings on the same
+  dev-set images, logging each one: model size (tiny, small, medium, or a small detector with a
+  medium recognizer), a cap on the detector input (`det_limit_type: max`, 960 or 736 px) instead of
+  the default that only enlarges, and the text-orientation step on or off. With `--dml` it also
+  runs on the RTX 2060 through ONNX Runtime DirectML (`onnxruntime-directml`, extra
+  `ocr-rapid-dml`). The default in `configs/text.yaml` becomes the fastest setting that keeps
+  PaddleOCR's dev-set accuracy (no wrong brands, "right brand" within one image of 0.94). If none
+  gets near one second per image, the `small` model is used (0.86 right, 0 wrong, 839 ms in
+  run `14b087e41574`) so Step 5 does not stall.
+- **Evidence so far:** RapidOCR medium matched PaddleOCR's accuracy (0.94, run `9df306529861`) but
+  took 12.9 s per image. The default `det_limit_type: min, 736` never shrinks large photos, so the
+  detector may run on images up to 1600 px. Per-stage times (detection, orientation, recognition)
+  are now logged, so the grid run shows where the time goes.
+- **Alternatives:** onnxruntime-gpu (CUDA). Its current release needs CUDA 13, and older releases
+  would have to share CUDA/cuDNN libraries with the PyTorch cu121 build.
+- **Reason:** DirectML needs no CUDA libraries at all, so it cannot disturb the PyTorch build
+  (D028, D032). Choosing settings on the dev set is an engineering choice, not tuning on test data.
+  These numbers are never reported as results.
+
+## D039 · 2026-12-25 · Default OCR: RapidOCR PP-OCRv6 small, detector input capped at 960 px, orientation step on
+
+- **Decision:** `text.engine: rapidocr`, `model_type: small`, `det_limit_type: max`,
+  `det_limit_side_len: 960`, `use_cls: true`. A rotation retry (if no brand is found, also try
+  the crop at 90°, 180° and 270°) exists behind `text.rotation_retry` and is **off**.
+- **Evidence** (dev set, 36 branded + 24 unknown images; engineering use only, never results),
+  from the student's speed-grid run:
+
+  | setting | run | right brand | wrong brand | median ms | det / orient / rec ms |
+  |---|---|---|---|---|---|
+  | PaddleOCR (reference) | `34f3b256cf28` | 0.94 | 0.00 | – (mean 5247) | – |
+  | medium, max 960 | `6d526d58735d` | 0.94 | 0.00 | 4807 | 2267 / 5 / 2507 |
+  | small, max 960 | `7182d3e0fc26` | 0.94 | 0.00 | 313 | 220 / 5 / 84 |
+  | small, max 960, no orientation | `8b203fa1e361` | 1.00 | 0.00 | 298 | 221 / – / 80 |
+  | small det + medium rec, max 960 | `395152fa845b` | 1.00 | 0.00 | 2838 | 217 / 5 / 2616 |
+
+  Capping the detector input cut the small model from 839 ms (run `14b087e41574`) to 313 ms and
+  raised its right-brand rate from 0.86 to 0.94. No setting named a wrong brand or a brand on an
+  unknown image.
+- **Alternatives:** The fastest setting, with the orientation step off (1.00, 298 ms); medium
+  models; the rotation retry on.
+- **Reason:** Small at 960 px matches PaddleOCR's accuracy at about 1/15 of the time. The 1.00
+  results are the best of several settings tried on the same 36 images, so they are optimistic.
+  The gap between 1.00 and 0.94 is 2 images, which is within noise. The orientation step costs
+  about 5 ms. It is the only thing that turns upside-down text lines, and litter in field photos
+  lies at any angle while these dev images are nearly all upright. So it stays on, even though
+  this set cannot show its value. The rotation retry covers sideways items. It roughly quadruples
+  OCR time on photos where no brand is found, and it gives the matcher three more chances to make
+  a false match. It stays off until it is measured on rotated field photos. **Open item:** run
+  `compare_ocr.py` with `text.rotation_retry=true` and with `text.rapidocr.use_cls=false` on the
+  field val partition, and revisit this decision.

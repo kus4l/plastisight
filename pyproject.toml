@@ -16,6 +16,8 @@ dependencies = [
     "pydantic>=2.6,<3",
     "pillow>=10.2",
     "requests>=2.31",
+    # Fuzzy brand matching in the text stream (small, no compiled dependencies to install).
+    "rapidfuzz>=3.6,<5",
 ]
 
 [project.optional-dependencies]
@@ -30,12 +32,22 @@ ml = [
     "faiss-cpu>=1.8",
     "scikit-learn>=1.4",
     "opencv-python-headless>=4.9",
-    "rapidfuzz>=3.6",
     "matplotlib>=3.8",
 ]
-# Two OCR candidates. We compare both in Step 5 and keep one.
-ocr-easy = ["easyocr>=1.7"]
-ocr-paddle = ["paddleocr>=2.7", "paddlepaddle>=2.6"]
+# Two OCR candidates, compared in Step 5 (docs/text.md).
+# EasyOCR runs on PyTorch. On the Windows PC install it with the torch constraints file so pip
+# can never swap the CUDA build of torch: pip install -e ".[ocr-easy]" -c constraints/torch-cu121.txt
+ocr-easy = ["easyocr>=1.7.2,<1.8"]
+# PaddleOCR 3.x runs on PaddlePaddle (CPU build from PyPI). Install it in its OWN virtual
+# environment (.venv-paddle), never next to PyTorch and Ultralytics: it brings its own OpenCV and
+# CUDA libraries.
+ocr-paddle = ["paddleocr>=3.8,<3.9", "paddlepaddle>=3.3,<3.4"]
+# The same PP-OCR models on ONNX Runtime (CPU). No PyTorch or PaddlePaddle, so it can live in the
+# main environment next to the detector (D037). Install with the torch constraints file on the PC.
+ocr-rapid = ["rapidocr>=3.10,<3.11", "onnxruntime>=1.20,<2"]
+# Same, but ONNX Runtime with DirectML (any DirectX 12 GPU on Windows, no CUDA libraries, D038).
+# Use INSTEAD of ocr-rapid: the two onnxruntime packages cannot be installed together.
+ocr-rapid-dml = ["rapidocr>=3.10,<3.11", "onnxruntime-directml>=1.20,<2"]
 # Web audit dashboard.
 app = [
     "fastapi>=0.110",

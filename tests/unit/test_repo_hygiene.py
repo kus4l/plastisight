@@ -70,3 +70,19 @@ def test_experiment_log_is_not_ignored():
     if result.returncode == 128:
         pytest.skip("not inside a git checkout")
     assert result.returncode == 1, "runs/experiments.jsonl must be committed"
+
+
+def test_torch_constraints_match_the_setup_instructions():
+    # The constraints file (D032) must pin the same torch / torchvision as docs/setup.md installs,
+    # or pip would refuse every install on the PC.
+    pins = {}
+    for line in (
+        (REPO_ROOT / "constraints" / "torch-cu121.txt").read_text(encoding="utf-8").splitlines()
+    ):
+        line = line.split("#")[0].strip()
+        if line:
+            name, version = line.split("==")
+            pins[name] = version
+    assert set(pins) == {"torch", "torchvision"}
+    setup = (REPO_ROOT / "docs" / "setup.md").read_text(encoding="utf-8")
+    assert f"torch=={pins['torch']} torchvision=={pins['torchvision']}" in setup
