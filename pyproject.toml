@@ -42,6 +42,9 @@ ocr-easy = ["easyocr>=1.7.2,<1.8"]
 # environment (.venv-paddle), never next to PyTorch and Ultralytics: it brings its own OpenCV and
 # CUDA libraries.
 ocr-paddle = ["paddleocr>=3.8,<3.9", "paddlepaddle>=3.3,<3.4"]
+# The same PP-OCR models on ONNX Runtime (CPU). No PyTorch or PaddlePaddle, so it can live in the
+# main environment next to the detector (D037). Install with the torch constraints file on the PC.
+ocr-rapid = ["rapidocr>=3.10,<3.11", "onnxruntime>=1.20,<2"]
 # Web audit dashboard.
 app = [
     "fastapi>=0.110",

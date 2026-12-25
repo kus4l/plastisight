@@ -115,7 +115,7 @@ def test_run_detection_uses_the_crop(cfg, catalog):
 
 def test_config_keys_match_the_code(cfg, catalog):
     t = cfg["text"]
-    assert t["engine"] in {"easyocr", "paddleocr", "none"}
+    assert t["engine"] in {"easyocr", "paddleocr", "rapidocr", "none"}
     LexiconMatcher.from_config(catalog, t["match"])  # unknown keys would raise TypeError
     assert t["preprocess"]["glare_reduction"] is False  # opt-in only (D033)
     reduce_glare_kwargs = set(t["preprocess"]["glare"])
@@ -331,3 +331,51 @@ def test_paddleocr_is_built_with_onednn_off(monkeypatch):
     engine = build_ocr_engine(t, device="cpu")
     assert seen["enable_mkldnn"] is False and seen["device"] == "cpu"
     assert engine.describe()["enable_mkldnn"] is False
+
+
+class FakeRapidOutput:
+    def __init__(self, txts, scores, boxes):
+        self.txts, self.scores, self.boxes = txts, scores, boxes
+
+
+class FakeRapid:
+    def __init__(self, out):
+        self.out = out
+        self.seen = None
+
+    def __call__(self, img):
+        self.seen = img
+        return self.out
+
+
+def test_rapidocr_adapter_reads_results_and_passes_bgr():
+    boxes = np.array([[[2, 3], [40, 3], [40, 15], [2, 15]], [[0, 0], [5, 0], [5, 5], [0, 5]]])
+    fake = FakeRapid(FakeRapidOutput(("Coca-Cola", " "), (0.97, 0.4), boxes))
+    img = image()
+    img[..., 0] = 210
+    from plastisight.text.ocr import RapidOcrEngine
+
+    toks = RapidOcrEngine(engine=fake).read(img)
+    assert [t.text for t in toks] == ["Coca-Cola"]
+    assert toks[0].box == (2, 3, 40, 15) and toks[0].confidence == pytest.approx(0.97)
+    assert fake.seen[0, 0, 2] == 210  # BGR
+    # No text: RapidOCR returns None fields.
+    assert RapidOcrEngine(engine=FakeRapid(FakeRapidOutput(None, None, None))).read(img) == []
+
+
+def test_rapidocr_config_reaches_rapidocr(monkeypatch, tmp_path):
+    rapidocr = pytest.importorskip("rapidocr")
+    seen = {}
+
+    class FakeRapidOCR:
+        def __init__(self, params):
+            seen.update(params)
+
+    monkeypatch.setattr(rapidocr, "RapidOCR", FakeRapidOCR, raising=False)
+    t = load_config("text.yaml")["text"]
+    t["engine"] = "rapidocr"
+    engine = build_ocr_engine(t, models_root=tmp_path)
+    assert seen["Det.model_type"].value == "medium" and seen["Rec.ocr_version"].value == "PP-OCRv6"
+    assert seen["Global.text_score"] == pytest.approx(0.1)
+    assert seen["Global.model_root_dir"] == str(tmp_path / "models/ocr/rapidocr")
+    assert engine.describe()["model_type"] == "medium"

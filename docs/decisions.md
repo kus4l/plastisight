@@ -437,3 +437,26 @@ new entry that refers to the old one.
 - **Reason:** Turning oneDNN off needs no reinstall and keeps the newest models. Users report it is
   3-6× slower on the CPU, so PaddleOCR's speed in the comparison understates what it can do. If
   PaddleOCR wins on accuracy, 3.2.2 with oneDNN on (or the GPU build) is the next thing to try.
+
+## D037 · 2026-12-25 · PP-OCR chosen; run through RapidOCR (ONNX Runtime) in the main environment
+
+- **Decision:** The text stream uses the PP-OCR models (PP-OCRv6), as chosen by the student after
+  the comparison. In the pipeline they run through RapidOCR 3.10 on ONNX Runtime (CPU)
+  (`text.engine: rapidocr`), inside the main `.venv`. PaddleOCR in `.venv-paddle` stays as the
+  reference implementation. This choice holds only if a logged RapidOCR run on the same dev set
+  matches PaddleOCR's accuracy. If it does not, the fallback is an OCR worker process running in
+  `.venv-paddle`, called from the main pipeline.
+- **Evidence:** Dev-set comparison (engineering use only, not results): "right brand" was 0.94 for
+  PaddleOCR (run `34f3b256cf28`), 0.50 for EasyOCR (run `e3003967022a`) and 0.56 for EasyOCR with
+  the fixed glare reduction (run `80e9fbc59d04`). PaddleOCR named no wrong brand. It took 5247 ms per
+  image on the CPU with oneDNN off (D036). EasyOCR took 87 ms on the GPU.
+- **Alternatives:** (a) Keep PaddleOCR and run it as a worker process from `.venv-paddle`.
+  (b) Install PaddlePaddle in the main environment. (c) PaddlePaddle 3.2.2 with oneDNN on.
+- **Reason:** The detector and logo stream need PyTorch and the final pipeline must run all
+  stages together. RapidOCR runs the same PP-OCR weights converted to ONNX and needs neither
+  PaddlePaddle nor PyTorch. Its dependencies (onnxruntime, opencv-python-headless, shapely,
+  pyclipper, omegaconf) do not touch torch, and the torch constraints file guards the install
+  anyway. ONNX Runtime has no oneDNN crash and is expected to be much faster on the CPU, but that is
+  measured, not assumed. Option (b) risks the OpenCV and CUDA clashes that D030 avoided. Option (a)
+  works but adds a second process to start and keep in sync. Option (c) may not support PP-OCRv6
+  models, and it does not fix the split environments.

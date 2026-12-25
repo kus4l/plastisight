@@ -2,7 +2,7 @@
 # See docs/text.md and decisions D030-D034.
 text:
   enabled: true                 # false = text stream switched off (ablation): always empty result
-  engine: easyocr               # easyocr | paddleocr | none
+  engine: rapidocr              # easyocr | paddleocr | rapidocr | none  (D037)
   min_token_confidence: 0.10    # drop OCR tokens the engine itself is less sure of than this
 
   preprocess:
@@ -34,3 +34,14 @@ text:
     lang: en
     textline_orientation: true  # detect upside-down text lines (common on crushed bottles)
     enable_mkldnn: false        # oneDNN on CPU crashes in PaddlePaddle 3.3.x (D036); slower but works
+
+  rapidocr:                     # PP-OCR models on ONNX Runtime (CPU), main environment (D037)
+    ocr_version: PP-OCRv6       # same model family PaddleOCR 3.8 uses
+    model_type: medium          # tiny | small | medium (medium = PaddleOCR 3.8's default)
+    lang: en
+    use_cls: true               # text-line orientation (upside-down text on crushed bottles)
+    text_score: 0.1             # keep low; text.min_token_confidence does the filtering
+    det_limit_side_len: 736     # detector input: shorter side scaled to this (RapidOCR default)
+    det_limit_type: min
+    threads: -1                 # -1 = let ONNX Runtime decide
+    model_dir: models/ocr/rapidocr   # weights are downloaded here on first use (gitignored)

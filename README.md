@@ -23,7 +23,7 @@ From one smartphone photo of a waste item, PlastiSight:
 | 2 | Shared data contracts, manifest validator | done |
 | 3 | Reference and pre-training data (TACO, LogoDet-3K, dev set, splits, leakage test) | done |
 | 4 | Item detector | done (TACO training run logged) |
-| 5 | Text stream (OCR) | built; engine comparison not yet run |
+| 5 | Text stream (OCR) | built; PP-OCR chosen, RapidOCR parity check pending |
 | 6 | Logo stream | not started |
 | 7 | Baselines and evaluation harness | not started |
 | 8 | Fusion module | not started |

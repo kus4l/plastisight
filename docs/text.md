@@ -86,6 +86,23 @@ deactivate
 
 The first PaddleOCR run downloads its models into `%USERPROFILE%\.paddlex\`.
 
+## Chosen engine: PP-OCR through RapidOCR (D037)
+
+The comparison picked the PP-OCR models (PaddleOCR). The pipeline runs them through **RapidOCR**
+(ONNX Runtime, CPU) in the main `.venv`, so OCR, the detector and the logo stream run in one
+process without PaddlePaddle. Install:
+
+```
+.venv\Scripts\activate
+pip install -e ".[dev,ml,ocr-rapid]" -c constraints\torch-cu121.txt
+python scripts\check_env.py
+```
+
+The first run downloads the ONNX models (from ModelScope) into `models\ocr\rapidocr\`.
+`text.rapidocr.model_type` can be `tiny`, `small` or `medium` (default). Smaller models are faster
+and may be less accurate. `compare_ocr.py` names each run after the model, for example
+`rapidocr_medium`.
+
 ## Compare the engines
 
 Uses the dev set (`data\dev\manifest.csv`: LogoDet-3K images of coca_cola, nestle, pepsi and

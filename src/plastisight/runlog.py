@@ -39,6 +39,8 @@ TRACKED_PACKAGES = [
     "easyocr",
     "paddleocr",
     "paddlepaddle",
+    "rapidocr",
+    "onnxruntime",
     "rapidfuzz",
     "scikit-learn",
     "albumentations",

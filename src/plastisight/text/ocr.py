@@ -5,6 +5,9 @@ Both candidates are used pretrained, without fine-tuning (decision D030):
   already installed for the detector).
 - ``PaddleOcrEngine``: PP-OCR (PaddleOCR 3.x), runs on PaddlePaddle. Installed in its own virtual
   environment so it cannot disturb PyTorch or OpenCV in the main one (see docs/text.md).
+- ``RapidOcrEngine``: the same PP-OCR models converted to ONNX, run by ONNX Runtime through
+  RapidOCR. It needs neither PaddlePaddle nor PyTorch, so it runs in the main environment next to
+  the detector and logo stream (D037).
 - ``NoOcrEngine``: reads nothing. Used when the text stream is switched off.
 
 The heavy libraries are imported inside the constructors, so importing this module is cheap and
@@ -190,6 +193,75 @@ class PaddleOcrEngine(OcrEngine):
         }
 
 
+class RapidOcrEngine(OcrEngine):
+    name = "rapidocr"
+
+    def __init__(
+        self,
+        ocr_version: str = "PP-OCRv6",
+        model_type: str = "medium",
+        lang: str = "en",
+        use_cls: bool = True,
+        text_score: float = 0.1,
+        det_limit_side_len: int = 736,
+        det_limit_type: str = "min",
+        threads: int = -1,
+        model_dir: str | Path | None = None,
+        engine=None,
+    ):
+        self.settings = {
+            "ocr_version": ocr_version,
+            "model_type": model_type,
+            "lang": lang,
+            "use_cls": use_cls,
+            "det_limit_side_len": det_limit_side_len,
+            "det_limit_type": det_limit_type,
+        }
+        if engine is None:
+            from rapidocr import LangDet, LangRec, ModelType, OCRVersion, RapidOCR
+
+            params = {
+                "Global.log_level": "warning",
+                # RapidOCR drops results below 0.5 by default; the stream applies its own
+                # text.min_token_confidence instead, so keep nearly everything here.
+                "Global.text_score": text_score,
+                "Global.use_cls": use_cls,
+                "Det.ocr_version": OCRVersion(ocr_version),
+                "Det.model_type": ModelType(model_type),
+                "Det.lang_type": LangDet(lang),
+                "Det.limit_side_len": det_limit_side_len,
+                "Det.limit_type": det_limit_type,
+                "Rec.ocr_version": OCRVersion(ocr_version),
+                "Rec.model_type": ModelType(model_type),
+                "Rec.lang_type": LangRec(lang),
+                "EngineConfig.onnxruntime.intra_op_num_threads": threads,
+            }
+            if model_dir is not None:
+                Path(model_dir).mkdir(parents=True, exist_ok=True)
+                params["Global.model_root_dir"] = str(model_dir)
+            engine = RapidOCR(params=params)
+        self._engine = engine
+
+    def read(self, image: np.ndarray) -> list[OcrToken]:
+        # RapidOCR treats numpy arrays as OpenCV-style BGR.
+        out = self._engine(np.ascontiguousarray(image[:, :, ::-1]))
+        txts = getattr(out, "txts", None) or ()
+        scores = getattr(out, "scores", None) or ()
+        boxes = getattr(out, "boxes", None)
+        tokens = []
+        for i, text in enumerate(txts):
+            text = str(text).strip()
+            if not text:
+                continue
+            conf = float(scores[i]) if i < len(scores) else 0.0
+            box = _points_to_box(boxes[i]) if boxes is not None and i < len(boxes) else None
+            tokens.append(OcrToken(text=text, confidence=_clip01(conf), box=box))
+        return tokens
+
+    def describe(self) -> dict:
+        return {"engine": self.name, **self.settings}
+
+
 def build_ocr_engine(
     text_cfg: dict, device: str = "auto", models_root: Path | None = None
 ) -> OcrEngine:
@@ -221,4 +293,12 @@ def build_ocr_engine(
             textline_orientation=p.get("textline_orientation", True),
             enable_mkldnn=p.get("enable_mkldnn", False),
         )
-    raise ValueError(f"unknown OCR engine {engine!r}; use 'easyocr', 'paddleocr' or 'none'")
+    if engine == "rapidocr":
+        r = dict(text_cfg.get("rapidocr", {}))
+        model_dir = r.pop("model_dir", None)
+        if model_dir is not None and models_root is not None:
+            model_dir = models_root / model_dir
+        return RapidOcrEngine(model_dir=model_dir, **r)
+    raise ValueError(
+        f"unknown OCR engine {engine!r}; use 'easyocr', 'paddleocr', 'rapidocr' or 'none'"
+    )

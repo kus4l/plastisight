@@ -63,7 +63,7 @@ def print_summary(out_dir: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compare OCR engines through the text stream")
-    parser.add_argument("--engine", choices=["easyocr", "paddleocr", "none"])
+    parser.add_argument("--engine", choices=["easyocr", "paddleocr", "rapidocr", "none"])
     parser.add_argument("--manifest", default="data/dev/manifest.csv")
     parser.add_argument("--root", default=None, help="image root (default: the manifest's folder)")
     parser.add_argument("--n", type=int, default=0, help="use only the first N rows (0 = all)")
@@ -132,8 +132,10 @@ def main() -> int:
         shown = ", ".join(r.tokens[:6]) + (" ..." if len(r.tokens) > 6 else "")
         print(f"  {r.label:10s} -> {str(r.predicted):10s} {r.top_score:.2f}  [{shown}]")
 
+    model = [t["rapidocr"]["model_type"]] if t["engine"] == "rapidocr" else []
     label = args.label or "_".join(
         [t["engine"]]
+        + model
         + (["glare"] if t["preprocess"]["glare_reduction"] else [])
         + (["det"] if args.use_detector else [])
     )
