@@ -62,6 +62,25 @@ python scripts\detect_samples.py data\taco_yolo\images\val --limit 15
 with boxes, plus each crop, to `runs\detect_samples\`, and prints the time per image. Boxes are red,
 and the whole-image fallback is orange.
 
+## Why did it use the whole image?
+
+```
+python scripts\diagnose_detector.py
+```
+
+This runs every TACO val image once, keeps all the raw boxes, then replays the detector's filters
+for several settings of `conf` (minimum confidence) and `min_box_fraction` (minimum box area).
+For each setting it reports:
+
+- **fallback rate**, split into *below conf* (no box was confident enough) and *too small* (boxes
+  were confident enough, but all were smaller than the area limit);
+- **hit rate**: the top box overlaps any real item (IoU ≥ 0.5);
+- **main-item hit rate**: the top box overlaps the **largest** real item. PlastiSight photos show
+  one main item, so this is the number closest to how the pipeline is used.
+
+It also prints how small TACO's items are. The run is logged as `stage: detector_diagnosis`.
+Choosing `conf` and `min_box_fraction` from this uses TACO val only, never field data.
+
 ## Augmentation (training only)
 
 | Degradation | How | Config key |

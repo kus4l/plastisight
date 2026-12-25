@@ -104,3 +104,16 @@ def test_detect_samples_script(trained, tmp_path):
     assert code == 0, out[-3000:]
     assert "Latency per image" in out
     assert len(list((tmp_path / "detect_samples").glob("*.jpg"))) >= 4
+
+
+def test_diagnose_script_logs_and_writes_summary(trained):
+    tmp, common = trained
+    code, out = run(
+        "diagnose_detector.py",
+        *common,
+        f"detector.weights={(tmp / 'models/detector/best.pt').as_posix()}",
+    )
+    assert code == 0, out[-3000:]
+    assert "main-item hit rate" in out
+    assert (tmp / "runs" / "detector_diagnosis" / "summary.json").is_file()
+    assert read_runs(tmp / "log.jsonl")[-1]["stage"] == "detector_diagnosis"
