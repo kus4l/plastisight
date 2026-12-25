@@ -139,11 +139,13 @@ class PaddleOcrEngine(OcrEngine):
         lang: str = "en",
         device: str = "cpu",
         textline_orientation: bool = True,
+        enable_mkldnn: bool = False,
         ocr=None,
     ):
         self.lang = lang
         self.device = device
         self.textline_orientation = textline_orientation
+        self.enable_mkldnn = enable_mkldnn
         if ocr is None:
             from paddleocr import PaddleOCR
 
@@ -154,6 +156,9 @@ class PaddleOcrEngine(OcrEngine):
                 use_doc_orientation_classify=False,
                 use_doc_unwarping=False,
                 use_textline_orientation=textline_orientation,
+                # PaddlePaddle 3.3.0/3.3.1 crash in oneDNN on CPU ("ConvertPirAttribute2Runtime
+                # Attribute not support"); turning oneDNN off avoids it (D036).
+                enable_mkldnn=enable_mkldnn,
             )
         self._ocr = ocr
 
@@ -181,6 +186,7 @@ class PaddleOcrEngine(OcrEngine):
             "lang": self.lang,
             "device": self.device,
             "textline_orientation": self.textline_orientation,
+            "enable_mkldnn": self.enable_mkldnn,
         }
 
 
@@ -213,5 +219,6 @@ def build_ocr_engine(
             lang=p.get("lang", "en"),
             device=paddle_device(device),
             textline_orientation=p.get("textline_orientation", True),
+            enable_mkldnn=p.get("enable_mkldnn", False),
         )
     raise ValueError(f"unknown OCR engine {engine!r}; use 'easyocr', 'paddleocr' or 'none'")

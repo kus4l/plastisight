@@ -402,3 +402,38 @@ new entry that refers to the old one.
   data. Mixing the two with a hand-picked formula here would hide one signal from it and add an
   untuned parameter. The contract change was additive. Only one test constructed `LexiconMatch`
   and it was updated.
+
+## D035 · 2026-12-25 · Glare mask keeps only thick blobs, so white lettering is never inpainted
+
+- **Decision:** A pixel counts as glare only if it is very bright, nearly colourless **and** part
+  of a blob that survives a morphological opening with a disc 8% of the crop's shorter side wide
+  (`text.preprocess.glare.min_blob_fraction: 0.08`). Glare reduction stays off by default.
+- **Evidence:** In the student's dev-set runs, glare reduction dropped "right brand" from 0.50
+  (run `e3003967022a`) to 0.06 (run `cbc0d8eaf1ee`), and "no text" rose from 0.03 to 0.48. This
+  was a flaw in the method, not a real effect of reducing glare. White print on a red Coca-Cola
+  label is exactly as bright and colourless as a highlight, so the first version inpainted the
+  letters away. Rendered white "Coca-Cola" on red: EasyOCR read it with glare reduction off and
+  found nothing with the old mask. With the new mask nothing is inpainted on lettering at three
+  font sizes, while a solid highlight blob is still found (unit test).
+- **Alternatives:** Only CLAHE, with no inpainting; a learned highlight-removal model.
+- **Reason:** Shape is the simplest cue that separates the two. Letter strokes are thin and
+  highlights are solid. The cost: highlights narrower than 8% of the crop are left alone, and a very
+  tight crop of huge bold letters could still be masked. The flag stays off until a new comparison
+  run shows it helps.
+
+## D036 · 2026-12-25 · PaddleOCR runs with oneDNN off on the CPU
+
+- **Decision:** `PaddleOCR(..., enable_mkldnn=False)` (`text.paddleocr.enable_mkldnn: false`).
+  PaddlePaddle stays at 3.3.x.
+- **Evidence:** On the student's PC, PaddleOCR 3.8.0 with PaddlePaddle 3.3.1 (CPU) loaded its
+  models and then crashed on the first image with `NotImplementedError: ConvertPirAttribute2
+  RuntimeAttribute not support [pir::ArrayAttribute<pir::DoubleAttribute>]` in
+  `onednn_instruction.cc`. This is a known PaddlePaddle 3.3.0/3.3.1 bug in oneDNN CPU inference
+  ([Paddle issue 77340](https://github.com/PaddlePaddle/Paddle/issues/77340),
+  [PaddleOCR issue 17539](https://github.com/PaddlePaddle/PaddleOCR/issues/17539)). The fix is
+  merged upstream but was not in a PyPI release when checked.
+- **Alternatives:** Downgrade to `paddlepaddle==3.2.2`, which users report works. Setting the
+  `FLAGS_use_mkldnn=0` environment variable is reported not to help.
+- **Reason:** Turning oneDNN off needs no reinstall and keeps the newest models. Users report it is
+  3-6× slower on the CPU, so PaddleOCR's speed in the comparison understates what it can do. If
+  PaddleOCR wins on accuracy, 3.2.2 with oneDNN on (or the GPU build) is the next thing to try.

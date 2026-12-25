@@ -12,6 +12,8 @@ text:
     glare:
       value_threshold: 235      # a pixel is glare when it is this bright (HSV value, 0-255) ...
       saturation_max: 40        # ... and this colourless (HSV saturation, 0-255)
+      min_blob_fraction: 0.08   # ... and part of a blob at least this wide (share of the shorter
+                                #     side), so thin white letters are never inpainted (D035)
       dilate_px: 3              # grow the glare mask by this many pixels to cover its halo
       inpaint_radius: 5
       clahe_clip: 2.0           # 0 = skip the contrast step
@@ -31,3 +33,4 @@ text:
   paddleocr:
     lang: en
     textline_orientation: true  # detect upside-down text lines (common on crushed bottles)
+    enable_mkldnn: false        # oneDNN on CPU crashes in PaddlePaddle 3.3.x (D036); slower but works

@@ -222,6 +222,26 @@ def test_glare_reduction_removes_highlights():
     assert before > 0.1 and glare_fraction(out) < before / 4
 
 
+def test_glare_reduction_keeps_white_lettering():
+    # Regression (D035): white print on a red label is as bright and colourless as glare. The first
+    # version inpainted it away, so EasyOCR found no text on most Coca-Cola dev images.
+    pytest.importorskip("cv2")
+    from PIL import Image, ImageDraw, ImageFont
+
+    from plastisight.text.preprocess import bright_mask, glare_mask
+
+    for font_size, size in [(40, (300, 100)), (64, (480, 160)), (110, (640, 220))]:
+        im = Image.new("RGB", size, (200, 30, 30))
+        ImageDraw.Draw(im).text(
+            (15, size[1] // 4), "Coca-Cola", fill=(255, 255, 255),
+            font=ImageFont.load_default(size=font_size),
+        )  # fmt: skip
+        img = np.asarray(im).copy()
+        assert bright_mask(img).mean() > 0.01  # the letters look like glare by colour ...
+        assert glare_mask(img).mean() == 0.0  # ... but are too thin to be a glare blob
+        assert np.array_equal(reduce_glare(img, clahe_clip=0), img)  # nothing inpainted
+
+
 def test_glare_reduction_on_an_image_without_glare_keeps_shape():
     pytest.importorskip("cv2")
     img = image()
@@ -292,3 +312,22 @@ def test_evaluate_with_crop_function(catalog):
 
     recs = evaluate(ScriptedStream(catalog, [["pepsi"]]), [(row(1, "pepsi"), image())], crop_fn)
     assert recs[0].used_fallback and summarize(recs)["detector_fallback"] == 1.0
+
+
+def test_paddleocr_is_built_with_onednn_off(monkeypatch):
+    # PaddlePaddle 3.3.x crashes in oneDNN on CPU (D036): the config default must reach PaddleOCR.
+    import sys
+    import types
+
+    seen = {}
+
+    class FakePaddleOCR:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setitem(sys.modules, "paddleocr", types.SimpleNamespace(PaddleOCR=FakePaddleOCR))
+    t = load_config("text.yaml")["text"]
+    t["engine"] = "paddleocr"
+    engine = build_ocr_engine(t, device="cpu")
+    assert seen["enable_mkldnn"] is False and seen["device"] == "cpu"
+    assert engine.describe()["enable_mkldnn"] is False

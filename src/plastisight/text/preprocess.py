@@ -35,36 +35,65 @@ def resize_for_ocr(
     return np.asarray(resized, dtype=np.uint8).copy(), scale
 
 
-def glare_mask(
+def bright_mask(
     image: np.ndarray, value_threshold: int = 235, saturation_max: int = 40
 ) -> np.ndarray:
-    """Boolean mask of specular highlights: very bright and nearly colourless pixels."""
+    """Boolean mask of very bright, nearly colourless pixels. This includes glare, but also white
+    print, so it must not be inpainted as it is (see ``glare_mask``)."""
     import cv2
 
     hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
     return (hsv[:, :, 2] >= value_threshold) & (hsv[:, :, 1] <= saturation_max)
 
 
+def glare_mask(
+    image: np.ndarray,
+    value_threshold: int = 235,
+    saturation_max: int = 40,
+    min_blob_fraction: float = 0.08,
+) -> np.ndarray:
+    """Boolean mask of specular highlights.
+
+    Colour alone cannot tell glare from white lettering: on a Coca-Cola label the white script is
+    exactly as bright and colourless as a highlight. The difference is shape. Letters are thin
+    strokes; a highlight is a solid blob. A morphological opening with a disc ``min_blob_fraction``
+    of the shorter image side wide removes everything thinner than that disc, so letter strokes
+    drop out of the mask and only thick blobs remain (D035).
+    """
+    import cv2
+
+    mask = bright_mask(image, value_threshold, saturation_max).astype(np.uint8)
+    size = max(3, int(round(min_blob_fraction * min(image.shape[:2]))) | 1)  # odd, at least 3
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, disc).astype(bool)
+
+
 def glare_fraction(
-    image: np.ndarray, value_threshold: int = 235, saturation_max: int = 40
+    image: np.ndarray,
+    value_threshold: int = 235,
+    saturation_max: int = 40,
+    min_blob_fraction: float = 0.08,
 ) -> float:
-    """Share of the image covered by glare (0-1)."""
-    return float(glare_mask(image, value_threshold, saturation_max).mean())
+    """Share of the image covered by glare blobs (0-1)."""
+    return float(glare_mask(image, value_threshold, saturation_max, min_blob_fraction).mean())
 
 
 def reduce_glare(
     image: np.ndarray,
     value_threshold: int = 235,
     saturation_max: int = 40,
+    min_blob_fraction: float = 0.08,
     dilate_px: int = 3,
     inpaint_radius: int = 5,
     clahe_clip: float = 2.0,
 ) -> np.ndarray:
-    """Fill specular highlights from their surroundings (Telea inpainting), then boost local
-    contrast with CLAHE on the lightness channel. Returns a new uint8 RGB image."""
+    """Fill specular highlights (thick bright blobs, not white letters) from their surroundings
+    (Telea inpainting), then boost local contrast with CLAHE on the lightness channel. Returns a
+    new uint8 RGB image."""
     import cv2
 
-    mask = glare_mask(image, value_threshold, saturation_max).astype(np.uint8) * 255
+    mask = glare_mask(image, value_threshold, saturation_max, min_blob_fraction)
+    mask = mask.astype(np.uint8) * 255
     out = image
     if mask.any():
         if dilate_px > 0:

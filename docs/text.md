@@ -120,8 +120,11 @@ and brands for each image to `runs\ocr_compare\<engine>.json`. The summary colum
 | no text | images where OCR found no usable text |
 | ms/image | time per image, after the first (warm-up) image |
 
-Note that PaddleOCR runs on the CPU here and EasyOCR on the GPU, so the speed column favours
-EasyOCR. `--use-detector` reads the detector's top crop instead of the whole photo.
+Note that PaddleOCR runs on the CPU here, with oneDNN switched off to avoid a PaddlePaddle 3.3
+crash (D036), and EasyOCR runs on the GPU, so the speed column favours EasyOCR.
+
+**Glare reduction** inpaints only thick bright blobs. White letters are left alone, because by
+colour alone they look exactly like glare (D035). `--use-detector` reads the detector's top crop instead of the whole photo.
 
 ## Scripts
 
