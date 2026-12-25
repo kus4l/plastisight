@@ -38,10 +38,13 @@ text:
   rapidocr:                     # PP-OCR models on ONNX Runtime (CPU), main environment (D037)
     ocr_version: PP-OCRv6       # same model family PaddleOCR 3.8 uses
     model_type: medium          # tiny | small | medium (medium = PaddleOCR 3.8's default)
+    det_model_type: null        # optional: a different size for text detection ...
+    rec_model_type: null        # ... or for recognition (null = model_type)
     lang: en
     use_cls: true               # text-line orientation (upside-down text on crushed bottles)
     text_score: 0.1             # keep low; text.min_token_confidence does the filtering
     det_limit_side_len: 736     # detector input: shorter side scaled to this (RapidOCR default)
     det_limit_type: min
     threads: -1                 # -1 = let ONNX Runtime decide
+    use_dml: false              # true = run on the GPU through DirectML (needs onnxruntime-directml, D038)
     model_dir: models/ocr/rapidocr   # weights are downloaded here on first use (gitignored)

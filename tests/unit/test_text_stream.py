@@ -379,3 +379,40 @@ def test_rapidocr_config_reaches_rapidocr(monkeypatch, tmp_path):
     assert seen["Global.text_score"] == pytest.approx(0.1)
     assert seen["Global.model_root_dir"] == str(tmp_path / "models/ocr/rapidocr")
     assert engine.describe()["model_type"] == "medium"
+    # Mixed sizes reach the right stage.
+    t["rapidocr"]["det_model_type"] = "small"
+    build_ocr_engine(t, models_root=tmp_path)
+    assert seen["Det.model_type"].value == "small" and seen["Rec.model_type"].value == "medium"
+
+
+def test_rapidocr_reports_stage_times_and_summary_uses_them(catalog):
+    from plastisight.text.ocr import RapidOcrEngine
+
+    out = FakeRapidOutput(("pepsi",), (0.9,), None)
+    out.elapse_list = [0.2, None, 0.05]  # seconds: det, cls (skipped), rec
+    engine = RapidOcrEngine(engine=FakeRapid(out))
+    stream = TextStream(engine, LexiconMatcher(catalog))
+    recs = evaluate(stream, [(row(i, "pepsi"), image()) for i in range(3)])
+    assert engine.last_timings == pytest.approx({"det_ms": 200.0, "rec_ms": 50.0})
+    m = summarize(recs)
+    assert m["stage_det_ms_median"] == pytest.approx(200.0)
+    assert m["stage_rec_ms_median"] == pytest.approx(50.0)
+    assert "stage_cls_ms_median" not in m and "latency_ms_median" in m
+
+
+def test_speed_grid_settings_are_valid_engine_arguments():
+    import importlib.util
+
+    from plastisight.config import REPO_ROOT
+    from plastisight.text.ocr import RapidOcrEngine
+
+    spec = importlib.util.spec_from_file_location(
+        "ocr_speed_grid", REPO_ROOT / "scripts" / "ocr_speed_grid.py"
+    )
+    grid = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(grid)
+    base = load_config("text.yaml")["text"]["rapidocr"]
+    for settings in [*grid.SETTINGS.values(), *grid.EXTRA.values()]:
+        assert set(settings) <= set(base)
+        RapidOcrEngine(engine=object(), **settings)  # unknown keyword -> TypeError
+    assert set(grid.DML_SETTINGS) <= set(grid.SETTINGS) | set(grid.EXTRA)

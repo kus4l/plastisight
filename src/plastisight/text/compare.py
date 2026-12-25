@@ -69,6 +69,8 @@ def evaluate(
         t0 = time.perf_counter()
         res = stream.run(image)
         ms = (time.perf_counter() - t0) * 1000.0
+        engine = getattr(stream, "engine", None)
+        stages = dict(getattr(engine, "last_timings", None) or {})
         records.append(
             ImageRecord(
                 image_id=row.image_id,
@@ -81,6 +83,7 @@ def evaluate(
                 mean_ocr_confidence=res.reliability.mean_ocr_confidence,
                 latency_ms=ms,
                 used_fallback=fallback,
+                extra={"stage_ms": stages} if stages else {},
             )
         )
     return records
@@ -94,7 +97,9 @@ def summarize(records: list[ImageRecord], warmup: int = 1) -> dict[str, float]:
     known_wrong         share of known-brand images where the top text brand is a different brand
     unknown_false_brand share of unknown images where the stream names any brand
     no_text             share of images where OCR found no usable text
-    latency_ms_*        time per image, skipping the first ``warmup`` (model warm-up)
+    latency_ms_*        time per image, skipping the first ``warmup`` (model warm-up and, on a
+                        first run, the model download)
+    stage_*_ms_median   median time of each OCR stage, when the engine reports it
     """
     m: dict[str, float] = {"images": float(len(records))}
     if not records:
@@ -114,9 +119,15 @@ def summarize(records: list[ImageRecord], warmup: int = 1) -> dict[str, float]:
     with_text = [r.mean_ocr_confidence for r in records if r.token_count]
     if with_text:
         m["mean_ocr_confidence"] = float(np.mean(with_text))
-    lat = [r.latency_ms for r in records[warmup:]] or [r.latency_ms for r in records]
+    timed = records[warmup:] or records
+    lat = [r.latency_ms for r in timed]
     m["latency_ms_mean"] = float(np.mean(lat))
+    m["latency_ms_median"] = float(np.median(lat))
     m["latency_ms_p95"] = float(np.percentile(lat, 95))
+    stage_names = sorted({k for r in timed for k in r.extra.get("stage_ms", {})})
+    for k in stage_names:
+        vals = [r.extra["stage_ms"][k] for r in timed if k in r.extra.get("stage_ms", {})]
+        m[f"stage_{k.removesuffix('_ms')}_ms_median"] = float(np.median(vals))
     if any(r.used_fallback for r in records):
         m["detector_fallback"] = sum(r.used_fallback for r in records) / len(records)
     return m
@@ -124,3 +135,114 @@ def summarize(records: list[ImageRecord], warmup: int = 1) -> dict[str, float]:
 
 def records_to_json(records: list[ImageRecord]) -> list[dict]:
     return [asdict(r) for r in records]
+
+
+# ---- shared by scripts/compare_ocr.py and scripts/ocr_speed_grid.py ------------------------
+
+SUMMARY_COLUMNS = [
+    ("known_top1", "right brand", "{:.2f}"),
+    ("known_wrong", "wrong brand", "{:.2f}"),
+    ("unknown_false_brand", "brand on unknown", "{:.2f}"),
+    ("no_text", "no text", "{:.2f}"),
+    ("latency_ms_median", "median ms", "{:.0f}"),
+    ("latency_ms_mean", "mean ms", "{:.0f}"),
+    ("stage_det_ms_median", "det ms", "{:.0f}"),
+    ("stage_cls_ms_median", "orient ms", "{:.0f}"),
+    ("stage_rec_ms_median", "rec ms", "{:.0f}"),
+]
+
+
+def summary_table(out_dir) -> str:
+    """The comparison table of every result file in ``out_dir``."""
+    import json
+    from pathlib import Path
+
+    files = sorted(Path(out_dir).glob("*.json"))
+    if not files:
+        return f"No results in {out_dir} yet."
+    width = max(28, *(len(f.stem) + 1 for f in files))
+    lines = [
+        f"{'run':{width}s} {'images':>6s} " + " ".join(f"{h:>16s}" for _, h, _ in SUMMARY_COLUMNS)
+    ]
+    for f in files:
+        m = json.loads(f.read_text(encoding="utf-8"))["metrics"]
+        cells = [
+            f"{'-':>16s}" if m.get(k) is None else f"{fmt.format(m[k]):>16s}"
+            for k, _, fmt in SUMMARY_COLUMNS
+        ]
+        lines.append(f"{f.stem:{width}s} {int(m['images']):>6d} " + " ".join(cells))
+    lines.append("Dev-set numbers: for choosing an engine only, never for reporting.")
+    return "\n".join(lines)
+
+
+def run_logged(
+    cfg: dict,
+    stream,
+    items: list,
+    *,
+    label: str,
+    partition: str,
+    dataset_version: str,
+    out_dir,
+    notes: str = "",
+    crop_fn=None,
+    extra: dict | None = None,
+) -> tuple[dict, dict, list[ImageRecord]]:
+    """Evaluate ``stream`` on ``items`` [(row, image)], log the run, save the per-image records
+    to ``out_dir/<label>.json``. Returns (run record, metrics, per-image records)."""
+    import json
+    from pathlib import Path
+
+    from plastisight.config import resolve_path
+    from plastisight.runlog import log_run
+
+    records = evaluate(stream, items, crop_fn)
+    metrics = summarize(records)
+    for k, v in (extra or {}).items():
+        metrics[k] = v
+    record = log_run(
+        kind="eval",
+        stage="text_ocr_compare",
+        config=cfg,
+        seed=cfg["seed"],
+        dataset_version=dataset_version,
+        metrics=metrics,
+        notes=notes or f"OCR engine comparison on {partition}",
+        log_path=resolve_path(cfg, "experiment_log"),
+        extra={"label": label, "partition": partition, "stream": stream.describe()},
+    )
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{label}.json").write_text(
+        json.dumps(
+            {"run_id": record["run_id"], "metrics": metrics, "records": records_to_json(records)},
+            indent=1,
+        ),
+        encoding="utf-8",
+    )
+    return record, metrics, records
+
+
+def load_rows(manifest_arg: str, root_arg: str | None, n: int = 0):
+    """(rows, image root, partition, manifest path), or raises SystemExit with a message."""
+    from pathlib import Path
+
+    from plastisight.config import REPO_ROOT
+    from plastisight.data.manifest import load_manifest
+
+    manifest = Path(manifest_arg)
+    manifest = manifest if manifest.is_absolute() else REPO_ROOT / manifest
+    if not manifest.exists():
+        raise SystemExit(
+            f"Manifest not found: {manifest}. Build the dev set first: "
+            "python scripts/build_devset.py"
+        )
+    root = Path(root_arg) if root_arg else manifest.parent
+    try:
+        rows, partition = select_rows(load_manifest(manifest, image_root=root))
+    except SelectionError as e:
+        print(f"Refusing to run: {e}")
+        raise SystemExit(1) from None
+    if n:
+        rows = rows[:n]
+    return rows, root, partition, manifest

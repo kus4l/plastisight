@@ -103,6 +103,19 @@ The first run downloads the ONNX models (from ModelScope) into `models\ocr\rapid
 and may be less accurate. `compare_ocr.py` names each run after the model, for example
 `rapidocr_medium`.
 
+### Speed settings
+
+`python scripts\ocr_speed_grid.py` tries several RapidOCR settings on the dev set in one go and
+prints one table, with median time and time per stage (det = finding text, orient = text-line
+orientation, rec = reading). `--dml` also runs on the GPU through DirectML. That needs
+`onnxruntime-directml` **instead of** `onnxruntime`:
+
+```
+pip uninstall -y onnxruntime
+pip install -e ".[dev,ml,ocr-rapid-dml]" -c constraints\torch-cu121.txt
+python scripts\ocr_speed_grid.py --dml --only medium_min736_dml medium_max960_dml smalldet_mediumrec_max960_dml
+```
+
 ## Compare the engines
 
 Uses the dev set (`data\dev\manifest.csv`: LogoDet-3K images of coca_cola, nestle, pepsi and

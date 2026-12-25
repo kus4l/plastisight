@@ -460,3 +460,24 @@ new entry that refers to the old one.
   measured, not assumed. Option (b) risks the OpenCV and CUDA clashes that D030 avoided. Option (a)
   works but adds a second process to start and keep in sync. Option (c) may not support PP-OCRv6
   models, and it does not fix the split environments.
+
+## D038 · 2026-12-25 · How RapidOCR speed is tuned (settings decided by a logged grid run)
+
+- **Decision:** `scripts/ocr_speed_grid.py` runs a fixed set of RapidOCR settings on the same
+  dev-set images, logging each one: model size (tiny, small, medium, or a small detector with a
+  medium recognizer), a cap on the detector input (`det_limit_type: max`, 960 or 736 px) instead of
+  the default that only enlarges, and the text-orientation step on or off. With `--dml` it also
+  runs on the RTX 2060 through ONNX Runtime DirectML (`onnxruntime-directml`, extra
+  `ocr-rapid-dml`). The default in `configs/text.yaml` becomes the fastest setting that keeps
+  PaddleOCR's dev-set accuracy (no wrong brands, "right brand" within one image of 0.94). If none
+  gets near one second per image, the `small` model is used (0.86 right, 0 wrong, 839 ms in
+  run `14b087e41574`) so Step 5 does not stall.
+- **Evidence so far:** RapidOCR medium matched PaddleOCR's accuracy (0.94, run `9df306529861`) but
+  took 12.9 s per image. The default `det_limit_type: min, 736` never shrinks large photos, so the
+  detector may run on images up to 1600 px. Per-stage times (detection, orientation, recognition)
+  are now logged, so the grid run shows where the time goes.
+- **Alternatives:** onnxruntime-gpu (CUDA). Its current release needs CUDA 13, and older releases
+  would have to share CUDA/cuDNN libraries with the PyTorch cu121 build.
+- **Reason:** DirectML needs no CUDA libraries at all, so it cannot disturb the PyTorch build
+  (D028, D032). Choosing settings on the dev set is an engineering choice, not tuning on test data.
+  These numbers are never reported as results.

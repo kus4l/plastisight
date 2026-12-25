@@ -206,16 +206,28 @@ class RapidOcrEngine(OcrEngine):
         det_limit_side_len: int = 736,
         det_limit_type: str = "min",
         threads: int = -1,
+        use_dml: bool = False,
+        det_model_type: str | None = None,
+        rec_model_type: str | None = None,
         model_dir: str | Path | None = None,
         engine=None,
     ):
+        # Detection and recognition sizes can differ (e.g. a small detector with a medium
+        # recognizer); both default to model_type.
+        det_model_type = det_model_type or model_type
+        rec_model_type = rec_model_type or model_type
+        self.last_timings: dict[str, float] = {}
         self.settings = {
             "ocr_version": ocr_version,
             "model_type": model_type,
+            "det_model_type": det_model_type,
+            "rec_model_type": rec_model_type,
             "lang": lang,
             "use_cls": use_cls,
             "det_limit_side_len": det_limit_side_len,
             "det_limit_type": det_limit_type,
+            "threads": threads,
+            "use_dml": use_dml,
         }
         if engine is None:
             from rapidocr import LangDet, LangRec, ModelType, OCRVersion, RapidOCR
@@ -227,14 +239,17 @@ class RapidOcrEngine(OcrEngine):
                 "Global.text_score": text_score,
                 "Global.use_cls": use_cls,
                 "Det.ocr_version": OCRVersion(ocr_version),
-                "Det.model_type": ModelType(model_type),
+                "Det.model_type": ModelType(det_model_type),
                 "Det.lang_type": LangDet(lang),
                 "Det.limit_side_len": det_limit_side_len,
                 "Det.limit_type": det_limit_type,
                 "Rec.ocr_version": OCRVersion(ocr_version),
-                "Rec.model_type": ModelType(model_type),
+                "Rec.model_type": ModelType(rec_model_type),
                 "Rec.lang_type": LangRec(lang),
                 "EngineConfig.onnxruntime.intra_op_num_threads": threads,
+                # DirectML runs ONNX models on any DirectX 12 GPU (the RTX 2060) without CUDA
+                # libraries, so it cannot disturb the PyTorch CUDA build (D038).
+                "EngineConfig.onnxruntime.use_dml": use_dml,
             }
             if model_dir is not None:
                 Path(model_dir).mkdir(parents=True, exist_ok=True)
@@ -245,6 +260,13 @@ class RapidOcrEngine(OcrEngine):
     def read(self, image: np.ndarray) -> list[OcrToken]:
         # RapidOCR treats numpy arrays as OpenCV-style BGR.
         out = self._engine(np.ascontiguousarray(image[:, :, ::-1]))
+        # Time per stage (text detection, orientation, recognition), in ms, for compare_ocr.py.
+        elapse = list(getattr(out, "elapse_list", None) or [])
+        self.last_timings = {
+            f"{stage}_ms": float(sec) * 1000.0
+            for stage, sec in zip(("det", "cls", "rec"), elapse, strict=False)
+            if isinstance(sec, (int, float))
+        }
         txts = getattr(out, "txts", None) or ()
         scores = getattr(out, "scores", None) or ()
         boxes = getattr(out, "boxes", None)
@@ -259,7 +281,13 @@ class RapidOcrEngine(OcrEngine):
         return tokens
 
     def describe(self) -> dict:
-        return {"engine": self.name, **self.settings}
+        try:
+            import onnxruntime
+
+            providers = onnxruntime.get_available_providers()
+        except ImportError:
+            providers = []
+        return {"engine": self.name, **self.settings, "onnx_providers": providers}
 
 
 def build_ocr_engine(
