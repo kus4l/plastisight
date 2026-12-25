@@ -1,5 +1,5 @@
 # Logo stream (Step 6): embed the crop, find the nearest reference logos in the local gallery.
-# See docs/logo.md and decisions D040-D045.
+# See docs/logo.md and decisions D040-D047.
 logo:
   enabled: true                 # false = logo stream switched off (ablation): always empty result
 

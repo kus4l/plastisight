@@ -180,6 +180,21 @@ def train_logo(
     elif resume:
         log(f"nothing to resume in {out_dir}; starting from scratch")
 
+    baseline = {}
+    if start_epoch == 0:
+        # The same val retrieval with the pretrained backbone's own features (no training): the
+        # number fine-tuning has to beat (D047).
+        base = build_model(m["backbone"], m["embedding_dim"], pretrained=m.get("pretrained", True),
+                           project=False).to(device)  # fmt: skip
+        g = embed_crops(base, val_gallery, root, m["image_size"], device, num_workers=workers)
+        q = embed_crops(base, val_queries, root, m["image_size"], device, num_workers=workers)
+        baseline = retrieval_metrics(q, [c.brand for c in val_queries], g,
+                                     [c.brand for c in val_gallery])  # fmt: skip
+        del base
+        log(f"pretrained baseline (no training): val recall@1 {baseline.get('recall_at_1', 0):.3f}")
+    elif resume and last_path.is_file():
+        baseline = ck.get("baseline", {})
+
     t_start = time.time()
     for epoch in range(start_epoch, t["epochs"]):
         if stale >= t["patience"]:
@@ -199,8 +214,11 @@ def train_logo(
             sched.step()
             losses_seen.append(float(loss.detach()))
             if (step + 1) % 100 == 0:
+                rate = (step + 1) * batch / (time.time() - t0)
+                eta = (steps_per_epoch - step - 1) * batch / rate / 60
                 log(f"  epoch {epoch + 1} step {step + 1}/{steps_per_epoch} "
-                    f"loss {np.mean(losses_seen[-100:]):.3f}")  # fmt: skip
+                    f"loss {np.mean(losses_seen[-100:]):.3f}  {rate:.0f} crops/s  "
+                    f"~{eta:.0f} min left in this epoch")  # fmt: skip
         g = embed_crops(model, val_gallery, root, m["image_size"], device, num_workers=workers)
         q = embed_crops(model, val_queries, root, m["image_size"], device, num_workers=workers)
         vm = retrieval_metrics(q, [c.brand for c in val_queries], g, [c.brand for c in val_gallery])
@@ -221,7 +239,8 @@ def train_logo(
              "optimizer": opt.state_dict(), "scheduler": sched.state_dict(),
              "scaler": scaler.state_dict(), "epoch": epoch, "best": best,
              "best_epoch": best_epoch, "stale": stale, "history": history,
-             "resume_key": key, "py_rng": random.getstate(), "np_rng": np.random.get_state(),
+             "resume_key": key, "baseline": baseline, "py_rng": random.getstate(),
+             "np_rng": np.random.get_state(),
              "torch_rng": torch.get_rng_state()},
             last_path,
         )  # fmt: skip
@@ -235,6 +254,8 @@ def train_logo(
         "val_recall_at_1": best_entry.get("recall_at_1", 0.0),
         "val_recall_at_5": best_entry.get("recall_at_5", 0.0),
         "val_mean_margin": best_entry.get("mean_margin", 0.0),
+        "baseline_val_recall_at_1": baseline.get("recall_at_1", 0.0),
+        "baseline_val_recall_at_5": baseline.get("recall_at_5", 0.0),
         "epochs_run": len(history),
         "train_brands": len(labels),
         "train_crops": len(train_crops),

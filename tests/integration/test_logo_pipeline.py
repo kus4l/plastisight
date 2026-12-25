@@ -94,6 +94,8 @@ def test_smoke_training_resume_gallery_and_eval(ws):
     assert best.is_file() and (ws / "runs" / "smoke" / "last.pt").is_file()
     run = json.loads((ws / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     assert run["stage"] == "logo_smoke" and 0 <= run["metrics"]["val_recall_at_1"] <= 1
+    assert 0 <= run["metrics"]["baseline_val_recall_at_1"] <= 1
+    assert "pretrained baseline" in out
 
     # Interrupted after epoch 1 of 2: --resume continues at epoch 2.
     code, out = run_script("train_logo.py", "--smoke", "--allow-cpu", "--resume",
@@ -102,6 +104,7 @@ def test_smoke_training_resume_gallery_and_eval(ws):
     assert "resumed" in out and "epoch 2/2" in out
     run = json.loads((ws / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     assert run["metrics"]["epochs_run"] == 2
+    assert "baseline_val_recall_at_1" in run["metrics"]  # kept across the resume
 
     code, out = run_script("build_devset.py", *data_overrides(ws))
     assert code == 0, out

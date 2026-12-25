@@ -1,7 +1,7 @@
 """Fine-tune the logo embedding on LogoDet-3K training brands (metric learning).
 
     python scripts\\train_logo.py --smoke             # a few minutes: checks everything runs
-    python scripts\\train_logo.py                     # the full run (about 1-2 h on the RTX 2060)
+    python scripts\\train_logo.py                     # the full run (several hours; ETA is printed)
     python scripts\\train_logo.py --resume            # continue an interrupted run
     python scripts\\train_logo.py --name convnext_b2 logo.train.lr=0.0002
 
@@ -98,7 +98,8 @@ def main() -> int:
     )
     print(
         f"Logged run {record['run_id']}: val recall@1 {summary['val_recall_at_1']:.3f} "
-        f"(epoch {summary['best_epoch']})"
+        f"(epoch {summary['best_epoch']}); pretrained baseline "
+        f"{summary['baseline_val_recall_at_1']:.3f}"
     )
     if not args.smoke:
         print("Next: python scripts/build_gallery.py")

@@ -603,3 +603,19 @@ new entry that refers to the old one.
   with similarity above 0.99, across processes.
 - **Reason:** A random projection carries no learned information and only adds noise. The
   fine-tuned model is unaffected, because its projection is trained and saved with the weights.
+
+## D047 · 2026-12-25 · Fine-tuning must beat the pretrained backbone on the val brands
+
+- **Decision:** Before the first epoch, `train_logo.py` measures val-brand recall@1 and @5 with the
+  pretrained backbone's own features (no training). These are logged with the run as
+  `baseline_val_recall_at_1/5`. The fine-tuned model is used only if it beats the baseline.
+  Otherwise `logo.model.weights: null` stays the default.
+- **Evidence:** On the dev set the pretrained backbone already reached 0.97 right brand with
+  windows (run `2a7605aec274`) and with whole crops (run `9d2f36ebeff0`), with a known-vs-unknown
+  AUROC of 0.87 and 0.85. But that set is only 3 brands (chance level 0.33) of clean product photos,
+  so it cannot show whether fine-tuning helps. Retrieval among 299 unseen val brands can.
+- **Reason:** It is the fair comparison for the report, on brands neither model was trained on, and
+  it stops us shipping a fine-tuned model that is worse than doing nothing. The dev-set result also
+  shows that windows gave no gain over whole crops on clean photos and cost about 13× the time
+  (143 vs 11 ms). The choice between them waits for field photos, where the logo is a smaller part
+  of the item.

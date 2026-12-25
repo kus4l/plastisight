@@ -81,7 +81,7 @@ python scripts\build_gallery.py logo.model.weights=null
 python scripts\eval_logo.py logo.model.weights=null
 python scripts\eval_logo.py logo.model.weights=null logo.proposals.mode=whole
 
-:: 3. Smoke test (a few minutes), then the full training (about 1-2 hours)
+:: 3. Smoke test (a few minutes), then the full training (several hours, see below)
 python scripts\train_logo.py --smoke
 python scripts\train_logo.py
 
@@ -92,6 +92,12 @@ python scripts\eval_logo.py logo.proposals.mode=whole
 python scripts\eval_logo.py --summary
 ```
 
+- **How long?** Every 100 steps the log prints crops per second and the minutes left in the epoch.
+  An epoch is 60,000 crops, plus about half a minute of validation. At 100 crops/s that is about
+  10 minutes per epoch, so up to 5 hours for 30 epochs, less if early stopping kicks in. You can
+  stop with Ctrl+C at any time and `--resume` later.
+- **Baseline first:** before epoch 1, the script measures val recall@1 of the pretrained backbone
+  with no training (D047). Fine-tuning has to beat that number to be worth it.
 - **Interrupted?** `python scripts\train_logo.py --resume` continues from the last finished epoch
   (`runs\logo\main\last.pt`). The settings must be the same as before.
 - **Out of GPU memory?** Add `logo.train.batch_size=16`.
