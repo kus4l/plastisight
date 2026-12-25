@@ -513,3 +513,78 @@ new entry that refers to the old one.
   a false match. It stays off until it is measured on rotated field photos. **Open item:** run
   `compare_ocr.py` with `text.rotation_retry=true` and with `text.rapidocr.use_cls=false` on the
   field val partition, and revisit this decision.
+
+## D040 · 2026-12-25 · Logo embedding: ConvNeXt-Tiny + ArcFace, selected on val brands
+
+- **Decision:** `convnext_tiny.fb_in22k` (timm, ImageNet-22k pretrained) plus a linear projection
+  to 256-d, L2-normalized. Inputs are letterboxed to 224 px. It is fine-tuned with ArcFace
+  (margin 28.6°, scale 64) on LogoDet-3K train brands: batches of 8 brands × 4 crops, 60,000 crops
+  per epoch, AdamW (backbone 1e-4, head and loss 1e-3), 1 warm-up epoch, cosine decay, AMP, at
+  most 30 epochs, and early stopping after 6 epochs without improvement. The best epoch is the one
+  with the highest val-brand recall@1. Training crops get waste-like degradations.
+- **Alternatives:** ResNet-50 (a common logo-retrieval baseline, weaker transfer); a ViT or DINOv3
+  backbone (strong features, but the licence and memory are less convenient); ProxyAnchor or
+  Multi-Similarity loss (available through `logo.train.loss`).
+- **Reason:** ConvNeXt-Tiny is a modern CNN that fits the RTX 2060 (6 GB) for training at 224 px
+  with AMP. It runs fast at inference, which matters because every crop gives up to 25 windows.
+  ArcFace learns from class labels alone, and 2,400 train brands give it plenty of classes. Choosing
+  the epoch on brands that were never trained on measures what the pipeline needs: matching brands
+  the model has not seen (our brands are reserved to test). The pretrained backbone without
+  fine-tuning (`logo.model.weights=null`) is kept as the baseline.
+
+## D041 · 2026-12-25 · Sliding windows to find the logo inside the item crop (student's choice)
+
+- **Decision:** Each item crop is embedded whole and through square windows at 0.75 and 0.5 of its
+  shorter side, with 50% overlap, capped at 24 windows. Each brand's score is its best cosine
+  similarity over all windows and reference logos. `logo.proposals.mode: whole` is the ablation.
+- **Alternatives:** Train a class-agnostic logo detector on the LogoDet-3K boxes and embed only the
+  detected logos (usually more accurate, but several more hours of GPU training); embed the
+  whole crop only.
+- **Reason:** The student chose windows first. The gallery holds tight logo crops while the
+  detector gives whole items, and windows bridge that gap with no extra training. The dev-set
+  comparison of windows with whole crops (`eval_logo.py`) shows whether a logo detector is worth
+  adding later.
+
+## D042 · 2026-12-25 · Reserved brands are matched by LogoDet-3K folder name; training refuses an unsafe split
+
+- **Decision:** `prepare_logodet.py` decides which brands are reserved by comparing each crop's
+  original folder name with the brands.yaml `logodet_names`, not its brand ID. `train_logo.py` (and
+  `check_logo_split.py`) refuse to run unless every reserved folder is in test only, every crop has
+  a split and no brand sits in two splits. Only `train` and `val` crops can be selected for
+  training code (`crops_of` raises on `test`).
+- **Reason:** A bug was found while building this step, before any logo training. When two
+  categories share a folder name, the brand IDs get a category prefix (`food__nestle`). The old code
+  compared IDs with names, so such a folder would have stayed in train and leaked a target brand into
+  logo training. A test with a duplicated "Nestle" folder covers it. The check runs before every
+  training run, so a stale `crops.csv` cannot slip through.
+
+## D043 · 2026-12-25 · Local FAISS gallery tied to the model that built it
+
+- **Decision:** Reference logos from `data/gallery/<brand>/` are embedded into an exact
+  inner-product FAISS index (`models/logo/gallery.faiss` + `gallery.json`). The metadata records the
+  model fingerprint (backbone, size and a hash of the weights file). The stream refuses a gallery
+  built with a different model.
+- **Reason:** The gallery has a few hundred logos, so exact search is instant and approximate
+  indexes add nothing. After retraining, an old gallery would give silently wrong similarities. The
+  fingerprint turns that into a clear error. Gallery and weights stay local (rule 8).
+
+## D044 · 2026-12-25 · Logo scores stay raw cosine similarities; evaluate separability, not a threshold
+
+- **Decision:** `LogoResult.brand_scores` hold the raw best cosine per brand. No "unknown"
+  threshold is applied in the logo stream. The dev-set evaluation reports right brand, right brand
+  in the top 3, the mean top similarity on known and unknown images, and the AUROC of the top
+  similarity for known vs unknown.
+- **Reason:** Thresholds and calibration belong to fusion, which is fitted on train/val, and the
+  conformal gate, which uses calib. A threshold here would be a second, untuned decision rule. AUROC
+  shows whether the signal can separate known from unknown at all, whatever threshold is later
+  chosen.
+
+## D045 · 2026-12-25 · Logo training: smoke test and resumable checkpoints
+
+- **Decision:** `train_logo.py --smoke` trains 2 epochs on 40 train brands and 20 val brands
+  (a few minutes) and logs the run as stage `logo_smoke`. Every epoch writes `last.pt` (model,
+  loss, optimizer, scheduler, AMP scaler, early-stopping state, random states). `--resume`
+  continues from the next epoch, and refuses if the settings or brands differ.
+- **Reason:** The PC trains for hours from a slow drive. A failure in the data loader or out of
+  GPU memory should show up in minutes, not after the first full epoch, and an interruption should
+  cost at most one epoch.
