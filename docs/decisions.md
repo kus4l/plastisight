@@ -588,3 +588,18 @@ new entry that refers to the old one.
 - **Reason:** The PC trains for hours from a slow drive. A failure in the data loader or out of
   GPU memory should show up in minutes, not after the first full epoch, and an interruption should
   cost at most one epoch.
+
+## D046 · 2026-12-25 · The pretrained baseline uses the backbone features directly
+
+- **Decision:** With `logo.model.weights: null`, the embedding is the backbone's pooled feature
+  vector (768-d for ConvNeXt-Tiny), L2-normalized, with no projection layer. Model construction
+  uses a fixed seed, so any freshly initialized layer is identical in every process.
+- **Evidence:** The first baseline runs (`11ddbc8d0840` windows, `8ccbbd401d1a` whole crop) gave
+  top similarities of about 0.1 and a known-vs-unknown AUROC of 0.51 and 0.42, which is chance
+  level. The cause was a bug: the untrained 256-d projection was initialized at random, and
+  differently in `build_gallery.py` and `eval_logo.py`. Gallery and queries were therefore
+  embedded by two different networks. Those two runs are invalid as a baseline and must not be
+  used. A regression test now checks that a gallery logo queried against the gallery finds itself
+  with similarity above 0.99, across processes.
+- **Reason:** A random projection carries no learned information and only adds noise. The
+  fine-tuned model is unaffected, because its projection is trained and saved with the weights.

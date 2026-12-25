@@ -107,5 +107,5 @@ def build_gallery(embedder, catalog: BrandCatalog, gallery_dir: str | Path) -> G
     items = gallery_images(catalog, gallery_dir)
     emb = embedder.embed([load_rgb(p) for _, _, p in items])
     if not items:
-        emb = np.zeros((0, embedder.model.head.out_features), np.float32)
+        emb = np.zeros((0, embedder.model.out_dim), np.float32)
     return Gallery(emb, [i for i, _, _ in items], [b for _, b, _ in items], embedder.fingerprint)

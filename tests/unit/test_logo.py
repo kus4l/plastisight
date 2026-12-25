@@ -92,8 +92,7 @@ class ColorEmbedder:
     fingerprint = "fake:3"
 
     class model:  # noqa: N801
-        class head:  # noqa: N801
-            out_features = 3
+        out_dim = 3
 
     def embed(self, images):
         if not images:
@@ -272,3 +271,20 @@ def test_summarize_logo():
     assert m["known_images"] == 2 and m["known_top1"] == 0.5 and m["known_top3"] == 1.0
     assert m["known_wrong"] == 0.5 and m["auroc_known_vs_unknown"] == 1.0
     assert m["top_score_unknown"] == pytest.approx(0.4)
+
+
+def test_pretrained_baseline_has_no_random_projection_and_is_reproducible():
+    # Regression: the baseline used an untrained random projection, built afresh in each
+    # process, so gallery and query embeddings came from different networks (scores near 0).
+    pytest.importorskip("timm")
+    import torch.nn as nn
+
+    from plastisight.logo.model import Embedder
+
+    a = Embedder("resnet18", 16, 64, weights=None, pretrained=False)
+    b = Embedder("resnet18", 16, 64, weights=None, pretrained=False)
+    assert isinstance(a.model.head, nn.Identity) and a.model.out_dim == 512
+    assert a.fingerprint == "resnet18:512:64:pretrained"
+    img = np.random.default_rng(0).integers(0, 255, (50, 70, 3), dtype=np.uint8)
+    ea, eb = a.embed([img]), b.embed([img])
+    assert ea.shape == (1, 512) and np.allclose(ea, eb, atol=1e-5)

@@ -138,6 +138,25 @@ def test_smoke_training_resume_gallery_and_eval(ws):
         Gallery.load(g["index"], g["meta"], fingerprint=other.fingerprint)
 
 
+def test_pretrained_baseline_gallery_matches_its_own_logos(ws):
+    # Gallery and queries built in different processes must use the same network: a reference
+    # logo queried against the gallery finds itself with similarity ~1.
+    over = logo_overrides(ws) + [
+        f"logo.gallery.index={ws.as_posix()}/models/base.faiss",
+        f"logo.gallery.meta={ws.as_posix()}/models/base.json",
+        "logo.proposals.mode=whole",
+    ]
+    code, out = run_script("build_gallery.py", *over)
+    assert code == 0, out
+    stream = build_logo_stream(load_config("logo.yaml", overrides=over))
+    from plastisight.imageio import load_rgb
+
+    ref = next((ws / "gallery" / "coca_cola").glob("*.jpg"))
+    res = stream.run(load_rgb(ref))
+    assert res.brand_scores[0].brand == "coca_cola"
+    assert res.brand_scores[0].score > 0.99
+
+
 def test_unsafe_split_stops_training(ws, tmp_path):
     crops = read_crops_csv(ws / "crops" / "crops.csv")
     leaked = next(c for c in crops if c.brand_name == "pepsi jazz")

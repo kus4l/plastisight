@@ -39,9 +39,17 @@ def _torch():
     return torch
 
 
-def build_model(backbone: str, embedding_dim: int, pretrained: bool = True):
-    """Create the embedding network (a ``torch.nn.Module``)."""
+def build_model(backbone: str, embedding_dim: int, pretrained: bool = True, project: bool = True):
+    """Create the embedding network (a ``torch.nn.Module``).
+
+    ``project=False`` skips the linear projection and uses the backbone's pooled features
+    directly. That is the pretrained baseline: an untrained projection would be random.
+
+    Construction uses a fixed random seed, so any freshly initialized layer is the same in every
+    process (the gallery and the queries must be embedded by exactly the same network).
+    """
     import timm
+    import torch
     import torch.nn as nn
     import torch.nn.functional as F
 
@@ -52,12 +60,16 @@ def build_model(backbone: str, embedding_dim: int, pretrained: bool = True):
             cfg = self.backbone.pretrained_cfg or {}
             self.mean = tuple(cfg.get("mean", (0.485, 0.456, 0.406)))
             self.std = tuple(cfg.get("std", (0.229, 0.224, 0.225)))
-            self.head = nn.Linear(self.backbone.num_features, embedding_dim)
+            features = self.backbone.num_features
+            self.head = nn.Linear(features, embedding_dim) if project else nn.Identity()
+            self.out_dim = embedding_dim if project else features
 
         def forward(self, x):
             return F.normalize(self.head(self.backbone(x)), dim=1)
 
-    return LogoEmbedder()
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(0)
+        return LogoEmbedder()
 
 
 def to_batch(images: list[np.ndarray], size: int, mean, std):
@@ -103,7 +115,9 @@ class Embedder:
         self.weights = Path(weights) if weights else None
         if model is None:
             # With fine-tuned weights the timm download is unnecessary: they replace it anyway.
-            model = build_model(backbone, embedding_dim, pretrained=pretrained and not weights)
+            # Without them (pretrained baseline) there is no trained projection, so none is used.
+            model = build_model(backbone, embedding_dim, pretrained=pretrained and not weights,
+                                project=bool(weights))  # fmt: skip
             if self.weights is not None:
                 if not self.weights.is_file():
                     raise FileNotFoundError(
@@ -114,14 +128,14 @@ class Embedder:
                 state = torch.load(self.weights, map_location="cpu", weights_only=True)
                 model.load_state_dict(state["model"] if "model" in state else state)
         self.model = model.to(device).eval()
-        self.fingerprint = f"{backbone}:{embedding_dim}:{image_size}:" + file_fingerprint(
+        self.fingerprint = f"{backbone}:{self.model.out_dim}:{image_size}:" + file_fingerprint(
             self.weights
         )
 
     def embed(self, images: list[np.ndarray]) -> np.ndarray:
         torch = _torch()
         if not images:
-            return np.zeros((0, self.model.head.out_features), np.float32)
+            return np.zeros((0, self.model.out_dim), np.float32)
         out = []
         with torch.inference_mode():
             for i in range(0, len(images), self.batch_size):

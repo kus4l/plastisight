@@ -49,8 +49,9 @@ embedded whole and through square windows at 75% and 50% of its shorter side, wi
   other photos) are the queries. Recall@1 is the share of queries whose nearest brand is right.
 - **Test brands are never read** during training or model selection. That includes every
   brands.yaml brand (D042).
-- `logo.model.weights=null` uses the pretrained backbone without fine-tuning. This is the
-  baseline for "does metric learning help?".
+- `logo.model.weights=null` uses the pretrained backbone's own features (768 numbers), without
+  the projection layer and without fine-tuning. This is the baseline for "does metric learning
+  help?" (D046).
 
 ## The reserved brands check (D042)
 
@@ -103,7 +104,7 @@ python scripts\eval_logo.py --summary
 | Column | Meaning |
 |---|---|
 | right brand | known-brand dev images where the top logo brand is correct |
-| right in top 3 | the correct brand is among the first three |
+| right in top 3 | the correct brand is among the first three (always 1.00 while the gallery has only 3 brands) |
 | score known / unknown | mean best similarity on known-brand / unknown-brand images |
 | known vs unknown | AUROC: how well the best similarity separates known from unknown (1.0 = perfectly, 0.5 = chance) |
 | median ms | time per image |

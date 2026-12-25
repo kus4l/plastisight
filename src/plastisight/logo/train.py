@@ -72,7 +72,7 @@ def embed_crops(model, crops, root, image_size, device, batch_size=64, num_worke
     with torch.inference_mode():
         for x, _ in loader:
             out.append(model(x.to(device)).float().cpu().numpy())
-    return np.concatenate(out) if out else np.zeros((0, model.head.out_features), np.float32)
+    return np.concatenate(out) if out else np.zeros((0, model.out_dim), np.float32)
 
 
 def train_logo(
