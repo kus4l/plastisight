@@ -375,11 +375,14 @@ def test_rapidocr_config_reaches_rapidocr(monkeypatch, tmp_path):
     t = load_config("text.yaml")["text"]
     t["engine"] = "rapidocr"
     engine = build_ocr_engine(t, models_root=tmp_path)
-    assert seen["Det.model_type"].value == "medium" and seen["Rec.ocr_version"].value == "PP-OCRv6"
+    assert seen["Det.model_type"].value == "small" and seen["Rec.ocr_version"].value == "PP-OCRv6"
+    assert seen["Det.limit_type"] == "max" and seen["Det.limit_side_len"] == 960
+    assert seen["Global.use_cls"] is True  # orientation step stays on (D039)
     assert seen["Global.text_score"] == pytest.approx(0.1)
     assert seen["Global.model_root_dir"] == str(tmp_path / "models/ocr/rapidocr")
-    assert engine.describe()["model_type"] == "medium"
+    assert engine.describe()["model_type"] == "small"
     # Mixed sizes reach the right stage.
+    t["rapidocr"]["model_type"] = "medium"
     t["rapidocr"]["det_model_type"] = "small"
     build_ocr_engine(t, models_root=tmp_path)
     assert seen["Det.model_type"].value == "small" and seen["Rec.model_type"].value == "medium"
@@ -416,3 +419,42 @@ def test_speed_grid_settings_are_valid_engine_arguments():
         assert set(settings) <= set(base)
         RapidOcrEngine(engine=object(), **settings)  # unknown keyword -> TypeError
     assert set(grid.DML_SETTINGS) <= set(grid.SETTINGS) | set(grid.EXTRA)
+
+
+class OrientationEngine(OcrEngine):
+    """Fake OCR that can only read the brand when the image is upright (tall side vertical and
+    the marker pixel at the top-left)."""
+
+    name = "orientation"
+
+    def __init__(self):
+        self.calls = 0
+
+    def read(self, image):
+        self.calls += 1
+        upright = image[0, 0, 0] == 255
+        return [OcrToken(text="Pringles" if upright else "sgnilgnirP", confidence=0.9)]
+
+
+def _marked(k):
+    img = image(120, 80)
+    img[0, 0] = 255  # marker at the top-left of the upright image
+    return np.ascontiguousarray(np.rot90(img, -k))  # turned k quarter-turns clockwise
+
+
+def test_rotation_retry_finds_a_brand_on_a_turned_crop(catalog):
+    engine = OrientationEngine()
+    off = TextStream(engine, LexiconMatcher(catalog))
+    on = TextStream(engine, LexiconMatcher(catalog), rotation_retry=True)
+    for k in (1, 2, 3):
+        assert off.run(_marked(k)).brand_scores == []
+        res = on.run(_marked(k))
+        assert res.brand_scores[0].brand == "pringles"
+        assert all(t.box is None for t in res.tokens)
+
+
+def test_rotation_retry_is_skipped_when_a_brand_was_found(catalog):
+    engine = OrientationEngine()
+    stream = TextStream(engine, LexiconMatcher(catalog), rotation_retry=True)
+    assert stream.run(_marked(0)).brand_scores[0].brand == "pringles"
+    assert engine.calls == 1  # no extra OCR passes

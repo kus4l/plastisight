@@ -99,8 +99,11 @@ python scripts\check_env.py
 ```
 
 The first run downloads the ONNX models (from ModelScope) into `models\ocr\rapidocr\`.
-`text.rapidocr.model_type` can be `tiny`, `small` or `medium` (default). Smaller models are faster
-and may be less accurate. `compare_ocr.py` names each run after the model, for example
+The default is the **small** PP-OCRv6 model with the detector input capped at 960 px and the
+text-orientation step on (D039). On the dev set it matched PaddleOCR's accuracy at about 0.3 s
+per image on the CPU. `text.rapidocr.model_type` can be `tiny`, `small` or `medium`.
+`text.rotation_retry=true` also tries the crop at 90°, 180° and 270° when no brand is found. It is
+off until it is measured on rotated field photos. `compare_ocr.py` names each run after the model, for example
 `rapidocr_medium`.
 
 ### Speed settings
@@ -172,3 +175,5 @@ colour alone they look exactly like glare (D035). `--use-detector` reads the det
   zero-shot OCR on Sinhala and Tamil is a starting point:
   [arXiv 2507.18264](https://arxiv.org/abs/2507.18264).
 - **`min_score`** (0.80) is a placeholder until it is tuned on the val partition (D031).
+- **Rotated litter.** The dev images are almost all upright. The orientation step and the rotation
+  retry must be measured on field val photos (D039).

@@ -481,3 +481,35 @@ new entry that refers to the old one.
 - **Reason:** DirectML needs no CUDA libraries at all, so it cannot disturb the PyTorch build
   (D028, D032). Choosing settings on the dev set is an engineering choice, not tuning on test data.
   These numbers are never reported as results.
+
+## D039 · 2026-12-25 · Default OCR: RapidOCR PP-OCRv6 small, detector input capped at 960 px, orientation step on
+
+- **Decision:** `text.engine: rapidocr`, `model_type: small`, `det_limit_type: max`,
+  `det_limit_side_len: 960`, `use_cls: true`. A rotation retry (if no brand is found, also try
+  the crop at 90°, 180° and 270°) exists behind `text.rotation_retry` and is **off**.
+- **Evidence** (dev set, 36 branded + 24 unknown images; engineering use only, never results),
+  from the student's speed-grid run:
+
+  | setting | run | right brand | wrong brand | median ms | det / orient / rec ms |
+  |---|---|---|---|---|---|
+  | PaddleOCR (reference) | `34f3b256cf28` | 0.94 | 0.00 | – (mean 5247) | – |
+  | medium, max 960 | `6d526d58735d` | 0.94 | 0.00 | 4807 | 2267 / 5 / 2507 |
+  | small, max 960 | `7182d3e0fc26` | 0.94 | 0.00 | 313 | 220 / 5 / 84 |
+  | small, max 960, no orientation | `8b203fa1e361` | 1.00 | 0.00 | 298 | 221 / – / 80 |
+  | small det + medium rec, max 960 | `395152fa845b` | 1.00 | 0.00 | 2838 | 217 / 5 / 2616 |
+
+  Capping the detector input cut the small model from 839 ms (run `14b087e41574`) to 313 ms and
+  raised its right-brand rate from 0.86 to 0.94. No setting named a wrong brand or a brand on an
+  unknown image.
+- **Alternatives:** The fastest setting, with the orientation step off (1.00, 298 ms); medium
+  models; the rotation retry on.
+- **Reason:** Small at 960 px matches PaddleOCR's accuracy at about 1/15 of the time. The 1.00
+  results are the best of several settings tried on the same 36 images, so they are optimistic.
+  The gap between 1.00 and 0.94 is 2 images, which is within noise. The orientation step costs
+  about 5 ms. It is the only thing that turns upside-down text lines, and litter in field photos
+  lies at any angle while these dev images are nearly all upright. So it stays on, even though
+  this set cannot show its value. The rotation retry covers sideways items. It roughly quadruples
+  OCR time on photos where no brand is found, and it gives the matcher three more chances to make
+  a false match. It stays off until it is measured on rotated field photos. **Open item:** run
+  `compare_ocr.py` with `text.rotation_retry=true` and with `text.rapidocr.use_cls=false` on the
+  field val partition, and revisit this decision.

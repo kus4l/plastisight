@@ -4,6 +4,8 @@ text:
   enabled: true                 # false = text stream switched off (ablation): always empty result
   engine: rapidocr              # easyocr | paddleocr | rapidocr | none  (D037)
   min_token_confidence: 0.10    # drop OCR tokens the engine itself is less sure of than this
+  rotation_retry: false         # no brand found -> also try the crop at 90/180/270 deg (D039, off
+                                # until measured on rotated field photos)
 
   preprocess:
     min_side: 320               # upscale crops whose shorter side is below this (0 = never)
@@ -37,14 +39,14 @@ text:
 
   rapidocr:                     # PP-OCR models on ONNX Runtime (CPU), main environment (D037)
     ocr_version: PP-OCRv6       # same model family PaddleOCR 3.8 uses
-    model_type: medium          # tiny | small | medium (medium = PaddleOCR 3.8's default)
+    model_type: small           # tiny | small | medium. small: same dev accuracy, 15x faster (D039)
     det_model_type: null        # optional: a different size for text detection ...
     rec_model_type: null        # ... or for recognition (null = model_type)
     lang: en
     use_cls: true               # text-line orientation (upside-down text on crushed bottles)
     text_score: 0.1             # keep low; text.min_token_confidence does the filtering
-    det_limit_side_len: 736     # detector input: shorter side scaled to this (RapidOCR default)
-    det_limit_type: min
+    det_limit_side_len: 960     # detector input: longer side capped at 960 px (D039) ...
+    det_limit_type: max         # ... "min" (RapidOCR default) only enlarges, never shrinks
     threads: -1                 # -1 = let ONNX Runtime decide
     use_dml: false              # true = run on the GPU through DirectML (needs onnxruntime-directml, D038)
     model_dir: models/ocr/rapidocr   # weights are downloaded here on first use (gitignored)

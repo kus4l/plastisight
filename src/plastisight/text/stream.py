@@ -31,6 +31,7 @@ class TextStream:
         max_side: int = 0,
         glare_reduction: bool = False,
         glare_params: dict | None = None,
+        rotation_retry: bool = False,
     ):
         self.engine = engine
         self.matcher = matcher
@@ -40,6 +41,7 @@ class TextStream:
         self.max_side = max_side
         self.glare_reduction = glare_reduction
         self.glare_params = dict(glare_params or {})
+        self.rotation_retry = rotation_retry
 
     def prepare(self, image) -> tuple[np.ndarray, float]:
         """The image exactly as the OCR engine sees it, and the resize factor used."""
@@ -65,7 +67,30 @@ class TextStream:
     def run(self, image) -> TextResult:
         if not self.enabled or isinstance(self.engine, NoOcrEngine):
             return TextResult.empty()
-        return self.matcher.match(self.read_tokens(image))
+        result = self.matcher.match(self.read_tokens(image))
+        if self.rotation_retry and not result.brand_scores:
+            result = self._retry_rotated(image, result)
+        return result
+
+    def _retry_rotated(self, image, first: TextResult) -> TextResult:
+        """No brand found upright: try the crop turned 90, 180 and 270 degrees and keep the
+        reading with the best brand score. Litter lies at any angle, and the engine's own
+        orientation step only handles upside-down lines. Token boxes from a rotated reading are
+        dropped (they would be in the rotated frame). Off by default until measured (D039)."""
+        img = to_rgb_array(image)
+        best = first
+        for k in (1, 2, 3):
+            res = self.matcher.match(
+                [
+                    OcrToken(text=t.text, confidence=t.confidence)
+                    for t in self.read_tokens(np.ascontiguousarray(np.rot90(img, k)))
+                ]
+            )
+            if res.brand_scores and (
+                not best.brand_scores or res.brand_scores[0].score > best.brand_scores[0].score
+            ):
+                best = res
+        return best
 
     def run_detection(self, detection: Detection) -> TextResult:
         if detection.crop is None:
@@ -77,6 +102,7 @@ class TextStream:
             "enabled": self.enabled,
             **self.engine.describe(),
             "glare_reduction": self.glare_reduction,
+            "rotation_retry": self.rotation_retry,
         }
 
 
@@ -106,4 +132,5 @@ def build_text_stream(
         max_side=pre.get("max_side", 0),
         glare_reduction=pre.get("glare_reduction", False),
         glare_params=pre.get("glare", {}),
+        rotation_retry=t.get("rotation_retry", False),
     )
