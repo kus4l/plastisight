@@ -1,0 +1,48 @@
+# Evaluation harness (Step 7). See docs/evaluation.md and decisions D050-D054.
+eval:
+  # Each configuration is run once per seed. The seeds drive the bootstrap and any learned part
+  # (the Step 8 fusion model). The B1-B4 grid search is deterministic (D053).
+  seeds: [0, 1, 2]
+
+  # The partition that is measured. The settings are always chosen on val.
+  # test = final reporting only. On the dev set, numbers are for engineering checks only.
+  split: test
+
+  # Item-level bootstrap confidence intervals: whole items are resampled, as in the splits.
+  bootstrap:
+    resamples: 1000
+    level: 0.95
+    metrics: [top1, top3, macro_f1, ece, brier, aurc, coverage, selective_risk]
+
+  ece_bins: 15
+
+  # Target error rate among accepted images for B4. It matches the gate's alpha (Step 9), so A4
+  # can compare the two.
+  alpha: 0.05
+
+  # Use the item detector's top box as the crop (false = whole photo, the localization ablation).
+  use_detector: true
+
+  # Grids searched on val (lowest NLL wins). The streams' scores are in [0, 1].
+  tune:
+    weights: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    unknown_scores: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+    temperatures: [0.02, 0.05, 0.1, 0.2, 0.5, 1.0]
+
+  baselines:
+    B1:
+      description: OCR only
+      text_weight: 1.0
+    B2:
+      description: logo only
+      text_weight: 0.0
+    B3:
+      description: fixed global fusion weight (chosen on val)
+      text_weight: tune
+    B4:
+      description: B3 + softmax confidence threshold (chosen on val)
+      text_weight: tune
+      threshold: true
+
+  cache_dir: runs/eval_cache
+  out_dir: runs/eval

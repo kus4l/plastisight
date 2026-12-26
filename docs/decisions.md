@@ -649,3 +649,63 @@ new entry that refers to the old one.
 - **Reason:** With the pretrained backbone, windows made no difference (D047). With the fine-tuned
   model they clearly separate known from unknown logos, which the gate depends on. The extra
   ~140 ms per item is affordable for an audit pipeline. This is checked again on field val photos.
+
+## D050 · 2026-12-26 · Common score vector and fixed-weight fusion, built with the baselines
+
+- **Decision:** `src/plastisight/fusion/scores.py` maps both streams onto one vector: the brands in
+  brands.yaml plus `unknown`. A missing brand gets 0, and scores are clipped to [0, 1]. `unknown`
+  gets a constant score chosen on val. Probabilities come from softmax(scores / T). B1, B2 and B3
+  are the same fixed-weight fusion with w = 1, w = 0 and a w chosen on val.
+- **Alternatives:** Separate ad-hoc rules per baseline, e.g. B1 = top text score with its own
+  threshold. Or wait for Step 8 and build the baselines on the learned fusion.
+- **Reason:** The baselines must be frozen before fusion (the brief). Sharing one score mapping
+  means B1–B3 and the Step 8 model differ only in how w is chosen, which is the comparison
+  ablation A3 makes. A constant unknown score is the simplest way to say "no brand is convincing".
+  The logo stream always names a nearest brand, so without it an unknown item could never be
+  predicted as unknown.
+
+## D051 · 2026-12-26 · Metric definitions
+
+- **Decision:**
+  - Macro-F1 averages over the classes present in the true labels.
+  - ECE uses 15 equal-width bins of the top probability.
+  - Brier is the multi-class squared error, summed over classes and averaged over images.
+  - AURC is the mean error over all coverage levels.
+  - Settings are chosen by the lowest val NLL.
+- **Alternatives:** Macro-F1 over every catalogue brand. Choosing settings by val accuracy.
+- **Reason:** A brand with no images (e.g. sprite, which is in the OCR lexicon only) would otherwise
+  count as an F1 of 0 and drag the average down for a reason unrelated to the model. Accuracy is
+  flat over large ranges of the temperature and cannot choose it. NLL is a proper scoring rule, so
+  it rewards both accuracy and calibration.
+
+## D052 · 2026-12-26 · Cache stream outputs and use the top detection
+
+- **Decision:** The detector, text and logo outputs per image are saved to
+  `runs/eval_cache/streams_<hash>.jsonl`. The hash covers the manifest, all stage settings and the
+  model fingerprints. Each photo uses the detector's most confident box, or the whole image when
+  nothing is found.
+- **Alternatives:** Re-run the streams for every baseline and seed. Use every detected box.
+- **Reason:** The streams take most of the time and are deterministic. The baselines only combine
+  their scores. A labelled photo shows one item, so the extra boxes have no label to compare with.
+
+## D053 · 2026-12-26 · What the three seeds vary
+
+- **Decision:** Each configuration is run with `eval.seeds: [0, 1, 2]`. The seed drives the
+  bootstrap and any learned part (the Step 8 fusion model). The B1–B4 grid search is deterministic,
+  so their numbers are the same for every seed, which is reported as `seed_sd = 0`.
+- **Alternatives:** Retrain the detector and logo model with three seeds each.
+- **Reason:** Retraining would take more than a day of GPU time on the RTX 2060 (the logo model
+  alone took about 5 hours per run). This is an open decision for the student. Seed variance of the
+  trained models can be added for the final runs if time allows.
+
+## D054 · 2026-12-26 · B4 threshold and the partitions the harness may use
+
+- **Decision:** B4 accepts an image when its top probability is ≥ t. t is the lowest threshold
+  whose error rate among accepted val images is ≤ `eval.alpha` (0.05, the gate's α). Settings are
+  chosen on val only. The measured partition is test, or val for development (labelled
+  optimistic). calib and train are refused. The dev set is split with `make_splits.py` so the
+  harness can run on it, for engineering checks only.
+- **Alternatives:** Choose t for a fixed coverage. Choose t on calib.
+- **Reason:** A target error rate is the same promise the conformal gate makes, so ablation A4 can
+  compare the two like for like, at matched coverage. calib is reserved for the conformal threshold
+  (data rule 5).
