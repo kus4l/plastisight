@@ -24,7 +24,7 @@ From one smartphone photo of a waste item, PlastiSight:
 | 3 | Reference and pre-training data (TACO, LogoDet-3K, dev set, splits, leakage test) | done |
 | 4 | Item detector | done (TACO training run logged) |
 | 5 | Text stream (OCR) | done (PP-OCRv6 small via RapidOCR, D039) |
-| 6 | Logo stream | not started |
+| 6 | Logo stream | done (fine-tuned ConvNeXt-Tiny, D048) |
 | 7 | Baselines and evaluation harness | not started |
 | 8 | Fusion module | not started |
 | 9 | Conformal uncertainty gate | not started |
@@ -71,7 +71,7 @@ src/plastisight/    the package
 scripts/            command-line entry points
 tests/unit/ tests/integration/
 notebooks/          demos of logged results
-docs/               decisions.md, AI_USE_LOG.md, setup.md, data_card.md, data_contracts.md, detector.md, text.md
+docs/               decisions.md, AI_USE_LOG.md, setup.md, data_card.md, data_contracts.md, detector.md, text.md, logo.md
 constraints/        pip constraints that keep the CUDA PyTorch build in place
 data/ models/ runs/ local only, gitignored (except runs/experiments.jsonl)
 ```

@@ -379,3 +379,45 @@ def reserved_name_report(root: str | Path, catalog_names: dict[str, list[str]]) 
             entry["suggestions"] = sugg[:8]
         report[brand] = entry
     return report
+
+
+def reserved_brand_ids(crops: list[LogoCrop], catalog_names: list[str]) -> set[str]:
+    """Brand IDs whose ORIGINAL LogoDet-3K folder name matches one of ``catalog_names``.
+
+    Matching on the folder name, not the brand ID, matters: when two categories have a folder with
+    the same name (for example "Nestle" under Food and under Drinks), their IDs get a category
+    prefix ("food__nestle"), which no longer equals the brands.yaml name.
+    """
+    wanted = {slugify(n) for n in catalog_names}
+    return {c.brand for c in crops if slugify(c.brand_name) in wanted}
+
+
+def check_reserved_held_out(crops: list[LogoCrop], catalog_names: dict[str, list[str]]) -> dict:
+    """Check that every LogoDet-3K folder of every brands.yaml brand is in the test split only.
+
+    ``catalog_names`` maps brand -> logodet_names. Returns ``{"folders": [...], "problems": [...]}``
+    where each folder entry has the brand, the folder, its brand ID, the number of crops and the
+    splits they are in. Any crop of a reserved folder outside ``test`` is a problem: the logo model
+    would be trained or tuned on a brand the pipeline is later evaluated on.
+    """
+    folders, problems = [], []
+    for brand, names in sorted(catalog_names.items()):
+        wanted = {slugify(n) for n in names}
+        matched = [c for c in crops if slugify(c.brand_name) in wanted]
+        if names and not matched:
+            problems.append(f"{brand}: none of {names} found among the crops")
+        by_id: dict[str, list[LogoCrop]] = defaultdict(list)
+        for c in matched:
+            by_id[c.brand].append(c)
+        for bid, cs in sorted(by_id.items()):
+            splits = sorted({c.brand_split for c in cs})
+            folders.append(
+                {"brand": brand, "folder": cs[0].brand_name, "category": cs[0].category,
+                 "brand_id": bid, "crops": len(cs), "splits": splits}
+            )  # fmt: skip
+            if splits != ["test"]:
+                problems.append(
+                    f"{brand}: folder {cs[0].brand_name!r} ({bid}) is in {splits}, "
+                    "must be test only"
+                )
+    return {"folders": folders, "problems": problems}

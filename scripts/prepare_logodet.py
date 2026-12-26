@@ -21,10 +21,11 @@ from plastisight.config import CONFIG_DIR, REPO_ROOT, load_config
 from plastisight.data.brands import load_brands
 from plastisight.data.logodet import (
     check_folder,
+    check_reserved_held_out,
     crop_logos,
     crop_statistics,
+    reserved_brand_ids,
     reserved_name_report,
-    slugify,
     split_brands,
     write_crops_csv,
 )
@@ -68,9 +69,9 @@ def main() -> int:
     print("\nCropping logos (existing crops are reused) ...")
     crops, problems = crop_logos(root, out, ld["min_crop_side"], ld["pad_fraction"], verbose=True)
 
-    reserved_names = {slugify(n) for b in catalog.brands for n in b.logodet_names}
     brand_category = {c.brand: c.category for c in crops}
-    reserved = {b for b in brand_category if b in reserved_names}
+    # Match on the original folder name, so category-prefixed IDs are held out too.
+    reserved = reserved_brand_ids(crops, [n for b in catalog.brands for n in b.logodet_names])
     split = split_brands(
         brand_category,
         ld["val_brand_fraction"],
@@ -89,6 +90,15 @@ def main() -> int:
             w.writerow([b, brand_category[b], split[b], b in reserved])
 
     stats = {**crop_statistics(crops), "reserved_brands_found": len(reserved), **dict(problems)}
+    held_out = check_reserved_held_out(crops, names)
+    print("\nReserved brand folders (must all be in test):")
+    for f in held_out["folders"]:
+        print(
+            f"  {f['brand']:<12} {f['folder']!r:<16} {f['category']:<12} "
+            f"{f['crops']:>5} crops  {f['splits']}"
+        )
+    for p in held_out["problems"]:
+        print(f"  PROBLEM: {p}")
     print("\nLogo crop statistics:")
     print(json.dumps(stats, indent=2))
     (out / "stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
