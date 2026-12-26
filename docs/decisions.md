@@ -638,3 +638,14 @@ new entry that refers to the old one.
   and logged the result. If an earlier log entry for the same run exists, both describe the same
   training. The log is append-only, so neither is deleted. Resuming a finished run is now marked
   in the log (`epochs_this_session: 0`).
+
+## D049 · 2026-12-26 · Keep sliding windows with the fine-tuned logo model
+
+- **Decision:** `logo.proposals.mode: windows` stays the default.
+- **Evidence (dev set, engineering use only, fine-tuned model):** right brand was 1.00 in both modes.
+  Known-vs-unknown AUROC was 0.99 with windows and 0.85 with whole crops (`finetuned_whole`). Mean
+  top similarity was 0.654 / 0.218 (known / unknown) with windows and 0.459 / 0.147 with whole crops.
+  Median time was 154 ms with windows and 11 ms with whole crops.
+- **Reason:** With the pretrained backbone, windows made no difference (D047). With the fine-tuned
+  model they clearly separate known from unknown logos, which the gate depends on. The extra
+  ~140 ms per item is affordable for an audit pipeline. This is checked again on field val photos.
