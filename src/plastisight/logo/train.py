@@ -196,6 +196,7 @@ def train_logo(
         baseline = ck.get("baseline", {})
 
     t_start = time.time()
+    epochs_this_session = 0
     for epoch in range(start_epoch, t["epochs"]):
         if stale >= t["patience"]:
             log(f"early stop: no val improvement for {stale} epochs")
@@ -227,6 +228,7 @@ def train_logo(
                  **{k: vm[k] for k in ("recall_at_1", "recall_at_5", "mean_margin") if k in vm},
                  "seconds": round(time.time() - t0, 1)}  # fmt: skip
         history.append(entry)
+        epochs_this_session += 1
         improved = r1 > best
         if improved:
             best, best_epoch, stale = r1, epoch + 1, 0
@@ -257,6 +259,7 @@ def train_logo(
         "baseline_val_recall_at_1": baseline.get("recall_at_1", 0.0),
         "baseline_val_recall_at_5": baseline.get("recall_at_5", 0.0),
         "epochs_run": len(history),
+        "epochs_this_session": epochs_this_session,
         "train_brands": len(labels),
         "train_crops": len(train_crops),
         "val_brands": len({c.brand for c in val_gallery}),

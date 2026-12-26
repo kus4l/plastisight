@@ -619,3 +619,22 @@ new entry that refers to the old one.
   shows that windows gave no gain over whole crops on clean photos and cost about 13× the time
   (143 vs 11 ms). The choice between them waits for field photos, where the logo is a smaller part
   of the item.
+
+## D048 · 2026-12-26 · Use the fine-tuned logo model
+
+- **Decision:** `logo.model.weights: models/logo/best.pt`, the epoch-24 weights of training run
+  `011799edd7dd`, is the default. Sliding windows stay the default until the fine-tuned model has
+  been compared with whole crops on the dev set and, later, on field val photos.
+- **Evidence:**
+  - Val brands (299 brands never trained on, 2,901 queries; run `011799edd7dd`): recall@1 0.827
+    fine-tuned against 0.420 for the pretrained backbone. Best epoch 24 of 30.
+  - Dev set (engineering use only; run `082a8b0ebc12`, windows): right brand 1.00, against 0.97
+    pretrained. Mean top similarity 0.654 on known-brand images and 0.218 on unknown ones, against
+    0.712 and 0.463 pretrained. Known-vs-unknown AUROC 0.99, against 0.87 pretrained (run
+    `2a7605aec274`).
+- **Reason:** Fine-tuning roughly doubles open-set recall on unseen brands (D047's test). It also
+  pushes unknown logos much further from every gallery brand, which is what fusion and the gate need.
+- **Note:** The PC lost power after training had finished. `--resume` found all 30 epochs done
+  and logged the result. If an earlier log entry for the same run exists, both describe the same
+  training. The log is append-only, so neither is deleted. Resuming a finished run is now marked
+  in the log (`epochs_this_session: 0`).

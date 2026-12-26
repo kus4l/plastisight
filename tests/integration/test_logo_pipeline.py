@@ -105,6 +105,14 @@ def test_smoke_training_resume_gallery_and_eval(ws):
     run = json.loads((ws / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     assert run["metrics"]["epochs_run"] == 2
     assert "baseline_val_recall_at_1" in run["metrics"]  # kept across the resume
+    assert run["metrics"]["epochs_this_session"] == 1
+
+    # Resuming a finished run trains nothing and says so in the log.
+    code, out = run_script("train_logo.py", "--smoke", "--allow-cpu", "--resume",
+                           *logo_overrides(ws), "logo.smoke.epochs=2")  # fmt: skip
+    assert code == 0 and "Nothing left to train" in out
+    run = json.loads((ws / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert run["metrics"]["epochs_this_session"] == 0 and "already finished" in run["notes"]
 
     code, out = run_script("build_devset.py", *data_overrides(ws))
     assert code == 0, out

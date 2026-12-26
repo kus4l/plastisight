@@ -79,6 +79,14 @@ def main() -> int:
         return 130
 
     history = summary.pop("history")
+    if summary["epochs_this_session"] == 0 and args.resume:
+        # Nothing was trained now: the run had already finished. It is still logged (rule 4),
+        # but marked, so it is not mistaken for a second training run.
+        print("Nothing left to train: this run had already finished all its epochs.")
+        args.notes = (args.notes + " " if args.notes else "") + (
+            "resume found the run already finished; no new epochs (same training as the "
+            "earlier log entry for this run, if there is one)"
+        )
     weights = cfg["logo"]["model"]["weights"]
     if not args.smoke and summary["best_epoch"] > 0 and weights:
         dest = REPO_ROOT / weights
