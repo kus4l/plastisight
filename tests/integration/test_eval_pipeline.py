@@ -193,3 +193,38 @@ def test_script_runs_and_reports(tmp_path):
     assert code == 0 and "Settings chosen on val" in again
     code, bad = run_script("evaluate.py", "--manifest", tmp_path / "missing.csv")
     assert code == 1 and "not found" in bad
+
+
+def test_also_whole_image_keeps_the_better_of_crop_and_photo():
+    """A crop that cut the logo off: with also_whole the whole photo's scores are kept too."""
+    from plastisight.contracts import Detection
+    from plastisight.eval.collect import stream_record
+
+    photo = np.zeros((40, 40, 3), np.uint8)
+    crop = np.ones((10, 10, 3), np.uint8)
+
+    class Det:
+        def detect(self, image):
+            return [Detection(box=(0, 0, 10, 10), confidence=0.6, crop=crop)]
+
+    class Logo:
+        def run(self, image):
+            score = 0.2 if image is crop else 0.7  # only the whole photo shows the logo
+            return LogoResult.from_scores([BrandScore(brand="pepsi", score=score)], ["r"])
+
+    class Text:
+        def run(self, image):
+            if image is crop:
+                return TextResult.empty()
+            rel = TextReliability(mean_ocr_confidence=0.9, best_match_score=1.0, margin=1.0,
+                                  token_count=1)  # fmt: skip
+            return TextResult(tokens=[OcrToken(text="pepsi", confidence=0.9)],
+                              brand_scores=[BrandScore(brand="pepsi", score=1.0)],
+                              reliability=rel)  # fmt: skip
+
+    row = make_rows(1, 0)[0]
+    only_crop = stream_record(row, photo, Det(), Text(), Logo())
+    both = stream_record(row, photo, Det(), Text(), Logo(), also_whole=True)
+    assert only_crop["logo_scores"] == {"pepsi": 0.2} and only_crop["text_scores"] == {}
+    assert both["logo_scores"] == {"pepsi": 0.7} and both["text_scores"] == {"pepsi": 1.0}
+    assert both["text_reliability"]["best_match_score"] == 1.0

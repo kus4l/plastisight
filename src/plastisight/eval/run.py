@@ -68,6 +68,7 @@ def cache_key(cfg: dict, dataset_version: str, describe: dict) -> str:
         "text": cfg.get("text"),
         "logo": cfg.get("logo"),
         "use_detector": cfg["eval"].get("use_detector", True),
+        "also_whole_image": cfg["eval"].get("also_whole_image", False),
         "stages": describe,
     }
     return config_hash(parts)
@@ -111,7 +112,7 @@ def run_evaluation(
     cache = cache_dir / f"streams_{cache_key(cfg, dataset_version, describe)}.jsonl"
     wanted = {r.image_id: r for r in tune_rows + eval_rows}
     records = collect(list(wanted.values()), load_image, detector, text_stream, logo_stream,
-                      cache, progress)  # fmt: skip
+                      cache, progress, also_whole=e.get("also_whole_image", False))  # fmt: skip
     by_id = {r["image_id"]: r for r in records}
     tune_rec = [by_id[r.image_id] for r in tune_rows]
     eval_rec = [by_id[r.image_id] for r in eval_rows]

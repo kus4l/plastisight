@@ -7,7 +7,10 @@ them. The cache file name contains a hash of the data and every stream setting, 
 setting, the models or the manifest starts a new cache instead of reusing stale outputs (D052).
 
 One photo shows one labelled item, so only the detector's most confident box is used (or the whole
-image when the detector finds nothing, which is recorded as ``det_fallback``).
+image when the detector finds nothing, which is recorded as ``det_fallback``). With
+``also_whole=True`` each stream also reads the whole photo and keeps, per brand, the higher of the
+two scores (D055): a crop that cut the logo or text off then costs nothing, at about twice the
+stream time.
 """
 
 from __future__ import annotations
@@ -24,7 +27,13 @@ def _ms(t0: float) -> float:
     return (time.perf_counter() - t0) * 1000.0
 
 
-def stream_record(row: ManifestRow, image, detector, text_stream, logo_stream) -> dict:
+def _max_scores(a: dict, b: dict) -> dict:
+    return {k: max(a.get(k, 0.0), b.get(k, 0.0)) for k in set(a) | set(b)}
+
+
+def stream_record(
+    row: ManifestRow, image, detector, text_stream, logo_stream, also_whole: bool = False
+) -> dict:
     """Run the stages on one image. ``detector``, ``text_stream`` or ``logo_stream`` may be None
     (stage switched off): the crop is then the whole image / the stream gives no scores."""
     latency = {"detector": 0.0, "text": 0.0, "logo": 0.0}
@@ -34,23 +43,35 @@ def stream_record(row: ManifestRow, image, detector, text_stream, logo_stream) -
         top = detector.detect(image)[0]
         latency["detector"] = _ms(t0)
         crop, det_conf, fallback = top.crop, float(top.confidence), bool(top.is_fallback)
+    # Inputs each stream reads: the crop, plus the whole photo when asked and it is different.
+    views = [crop] + ([image] if also_whole and not fallback else [])
 
     text_scores, text_rel, tokens = {}, {}, []
     if text_stream is not None:
         t0 = time.perf_counter()
-        res = text_stream.run(crop)
+        for v in views:
+            res = text_stream.run(v)
+            text_scores = _max_scores(text_scores, {s.brand: float(s.score)
+                                                    for s in res.brand_scores})  # fmt: skip
+            if not text_rel or res.reliability.best_match_score > text_rel["best_match_score"]:
+                text_rel = res.reliability.model_dump()
+            tokens += [t.text for t in res.tokens]
         latency["text"] = _ms(t0)
-        text_scores = {s.brand: float(s.score) for s in res.brand_scores}
-        text_rel = res.reliability.model_dump()
-        tokens = [t.text for t in res.tokens]
 
     logo_scores, logo_margin, retrieved = {}, 0.0, []
     if logo_stream is not None:
         t0 = time.perf_counter()
-        res = logo_stream.run(crop)
+        best_top = -2.0
+        for v in views:
+            res = logo_stream.run(v)
+            logo_scores = _max_scores(logo_scores, {s.brand: float(s.score)
+                                                    for s in res.brand_scores})  # fmt: skip
+            top = res.brand_scores[0].score if res.brand_scores else -1.0
+            if top > best_top:
+                best_top, retrieved = top, list(res.retrieved_ids[:3])
+        ranked = sorted(logo_scores.values(), reverse=True)
+        logo_margin = (ranked[0] - (ranked[1] if len(ranked) > 1 else 0.0)) if ranked else 0.0
         latency["logo"] = _ms(t0)
-        logo_scores = {s.brand: float(s.score) for s in res.brand_scores}
-        logo_margin, retrieved = float(res.margin), list(res.retrieved_ids[:3])
 
     return {
         "image_id": row.image_id,
@@ -93,6 +114,7 @@ def collect(
     logo_stream,
     cache_path: Path | None = None,
     progress: Callable[[str], None] | None = None,
+    also_whole: bool = False,
 ) -> list[dict]:
     """Stream records for ``rows`` (same order), computing only those not yet in the cache.
     Interrupted runs continue where they stopped, because each record is appended as it is made.
@@ -106,7 +128,8 @@ def collect(
     fh = cache_path.open("a", encoding="utf-8") if (todo and cache_path) else None
     try:
         for n, row in enumerate(todo, 1):
-            rec = stream_record(row, load_image(row), detector, text_stream, logo_stream)
+            rec = stream_record(row, load_image(row), detector, text_stream, logo_stream,
+                                also_whole)  # fmt: skip
             cached[row.image_id] = rec
             if fh:
                 fh.write(json.dumps(rec) + "\n")

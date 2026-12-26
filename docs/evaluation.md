@@ -80,6 +80,7 @@ python scripts\evaluate.py --report runs\eval\dev_test
 
 :: ablations reuse the same harness, e.g. without the item detector or with ImageNet logo features
 python scripts\evaluate.py eval.use_detector=false --label dev_test_no_detector
+python scripts\evaluate.py eval.also_whole_image=true --label dev_test_crop_and_whole
 python scripts\evaluate.py logo.model.weights=null logo.gallery.index=models/logo/gallery_pretrained.faiss logo.gallery.meta=models/logo/gallery_pretrained.json --label dev_test_imagenet_logo
 ```
 

@@ -22,6 +22,10 @@ eval:
 
   # Use the item detector's top box as the crop (false = whole photo, the localization ablation).
   use_detector: true
+  # Also read the whole photo and keep each brand's higher score of crop and photo (D055). Guards
+  # against crops that cut the logo or text off; costs about twice the stream time. Decided on
+  # field val photos.
+  also_whole_image: false
 
   # Grids searched on val (lowest NLL wins). The streams' scores are in [0, 1].
   tune:
