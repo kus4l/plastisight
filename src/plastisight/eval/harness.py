@@ -68,6 +68,7 @@ class Tuned:
     threshold: float | None = None  # B4 only
     val_coverage: float | None = None
     val_selective_risk: float | None = None
+    at_grid_edge: tuple[str, ...] = ()  # settings that hit the end of their search grid
 
     def fusion(self) -> FixedWeightFusion:
         return FixedWeightFusion(self.text_weight, self.unknown_score, self.temperature)
@@ -87,7 +88,15 @@ def tune_fusion(tune: Arrays, weights, unknown_scores, temperatures) -> Tuned:
                 if best is None or loss < best[0] - 1e-12:
                     best = (loss, f)
     loss, f = best
-    return Tuned(f.text_weight, f.unknown_score, f.temperature, loss)
+    # A setting at the end of its grid (other than a weight of exactly 0 or 1, which are real
+    # answers) usually means the val images cannot pin it down, e.g. every val image is already
+    # right, so a smaller temperature always lowers the NLL. Reported as a warning.
+    edge = []
+    if len(temperatures) > 1 and f.temperature in (min(temperatures), max(temperatures)):
+        edge.append("temperature")
+    if len(unknown_scores) > 1 and f.unknown_score in (min(unknown_scores), max(unknown_scores)):
+        edge.append("unknown_score")
+    return Tuned(f.text_weight, f.unknown_score, f.temperature, loss, at_grid_edge=tuple(edge))
 
 
 def tune_threshold(confidence, correct, alpha: float) -> tuple[float, float, float]:

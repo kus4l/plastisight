@@ -309,3 +309,8 @@ def test_partition_note_labels_dev_and_val_results():
     field = [row(0, Split.TEST, Source.FIELD)]
     assert "optimistic" in partition_note(field, "val")
     assert "final" in partition_note(field, "test")
+
+
+def test_separable_val_pushes_temperature_to_the_grid_edge_and_is_flagged():
+    tuned = tune_fusion(to_arrays(informative_text_set(), CLASSES), **GRID)
+    assert tuned.temperature == min(GRID["temperatures"]) and "temperature" in tuned.at_grid_edge

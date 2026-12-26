@@ -52,7 +52,9 @@ def main_table(payload: dict) -> str:
         s = (f"  {name}: text weight {t['text_weight']:.1f}, unknown score "
              f"{t['unknown_score']:.2f}, temperature {t['temperature']:g}")  # fmt: skip
         if t.get("threshold") is not None:
-            s += f", threshold {t['threshold']:.3f} (val coverage {t['val_coverage']:.2f})"
+            s += f", threshold {t['threshold']:.4f} (val coverage {t['val_coverage']:.2f})"
+        if t.get("at_grid_edge"):
+            s += f"  WARNING: {', '.join(t['at_grid_edge'])} at the end of its grid"
         lines.append(s)
     return "\n".join(lines)
 
