@@ -720,7 +720,9 @@ new entry that refers to the old one.
   B1–B4 top-1 between 0.53 and 0.60 on 15 test images. Whole photo (runs `60ae0701a544` to
   `4517e2f8d8f8`): B1, B3 and B4 had 1.00 and B2 had 0.80. With the crop, all 7 B2 errors were known
   brands called unknown, and the logo or text score was much lower on the crop. The one brand image
-  where the detector found nothing (whole photo used) was right.
+  where the detector found nothing (whole photo used) was right. Crop and whole photo together
+  (runs `347742880d22` to `d10287b152a4`) gave the same top-1 as the whole photo alone, at a median
+  of about 680 ms per image against 420 ms.
 - **Alternatives:**
   - Always crop.
   - Never crop.
@@ -733,3 +735,14 @@ new entry that refers to the old one.
   Taking the per-brand maximum loses nothing when the crop is good and recovers a bad crop. Its
   risks are about twice the stream time and that clutter case, which is what the field
   comparison has to measure.
+
+## D056 · 2026-12-31 · A trial tool for the first field photos
+
+- **Decision:** `scripts/trial_photos.py` takes a folder of new, unsplit photos and makes a
+  manifest template for them. It then shows, per photo and per crop mode, each stream's top brand
+  and score, plus plain counts. No settings are chosen and no metric is reported.
+- **Alternatives:** Split the few photos and run `evaluate.py`. Wait until the full collection.
+- **Reason:** With 16 photos, the val part would be about 2 images, so any tuned setting or score
+  would be meaningless. But problems are cheapest to find now: labels, brand list, reference logos,
+  the way the photos are taken, and crops. The photos keep no split, so they can join the full
+  collection later and be split with it as usual.

@@ -228,3 +228,39 @@ def test_also_whole_image_keeps_the_better_of_crop_and_photo():
     assert only_crop["logo_scores"] == {"pepsi": 0.2} and only_crop["text_scores"] == {}
     assert both["logo_scores"] == {"pepsi": 0.7} and both["text_scores"] == {"pepsi": 1.0}
     assert both["text_reliability"]["best_match_score"] == 1.0
+
+
+def test_trial_script_on_new_photos(tmp_path):
+    """--make-manifest, fill it in, run the trial with all three crop modes (fast stages)."""
+    import csv
+
+    from PIL import Image
+
+    folder = tmp_path / "trial"
+    (folder / "photos").mkdir(parents=True)
+    for i in range(3):
+        Image.new("RGB", (40, 40), (i * 50, 10, 10)).save(folder / "photos" / f"p{i}.jpg")
+    code, out = run_script("trial_photos.py", "--make-manifest", folder)
+    assert code == 0 and "3 photos" in out
+    code, out = run_script("trial_photos.py", folder / "manifest.csv")
+    assert code == 1  # brand and damage_level still empty
+
+    path = folder / "manifest.csv"
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    for r, brand in zip(rows, ["pepsi", "coca_cola", "unknown"], strict=True):
+        r["brand"], r["damage_level"] = brand, "1"
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    log = tmp_path / "log.jsonl"
+    code, out = run_script(
+        "trial_photos.py", path, "--out-dir", tmp_path / "out", "detector.backend=whole_image",
+        "text.enabled=false", "logo.enabled=false", f"eval.cache_dir={tmp_path / 'cache'}",
+        f"paths.experiment_log={log}", "logo.train.crops_csv=missing.csv",
+    )  # fmt: skip
+    assert code == 0, out
+    assert "Mode 'both'" in out and "Counts (photos, not scores)" in out
+    run = json.loads(log.read_text().splitlines()[-1])
+    assert run["stage"] == "field_trial" and set(run["metrics"]) == {"crop", "whole", "both"}
+    assert (tmp_path / "out" / "trial_manifest.json").is_file()
