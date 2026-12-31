@@ -720,7 +720,9 @@ new entry that refers to the old one.
   B1–B4 top-1 between 0.53 and 0.60 on 15 test images. Whole photo (runs `60ae0701a544` to
   `4517e2f8d8f8`): B1, B3 and B4 had 1.00 and B2 had 0.80. With the crop, all 7 B2 errors were known
   brands called unknown, and the logo or text score was much lower on the crop. The one brand image
-  where the detector found nothing (whole photo used) was right.
+  where the detector found nothing (whole photo used) was right. Crop and whole photo together
+  (runs `347742880d22` to `d10287b152a4`) gave the same top-1 as the whole photo alone, at a median
+  of about 680 ms per image against 420 ms.
 - **Alternatives:**
   - Always crop.
   - Never crop.
@@ -733,3 +735,45 @@ new entry that refers to the old one.
   Taking the per-brand maximum loses nothing when the crop is good and recovers a bad crop. Its
   risks are about twice the stream time and that clutter case, which is what the field
   comparison has to measure.
+
+## D056 · 2026-12-31 · A trial tool for the first field photos
+
+- **Decision:** `scripts/trial_photos.py` takes a folder of new, unsplit photos and makes a
+  manifest template for them. It then shows, per photo and per crop mode, each stream's top brand
+  and score, plus plain counts. No settings are chosen and no metric is reported.
+- **Alternatives:** Split the few photos and run `evaluate.py`. Wait until the full collection.
+- **Reason:** With 16 photos, the val part would be about 2 images, so any tuned setting or score
+  would be meaningless. But problems are cheapest to find now: labels, brand list, reference logos,
+  the way the photos are taken, and crops. The photos keep no split, so they can join the full
+  collection later and be split with it as usual.
+
+## D057 · 2026-12-31 · Per-instance weight: a logistic model fitted by the fused likelihood
+
+- **Decision:** w = sigmoid(theta · features + b) on seven standardized reliability signals (text
+  match score, OCR confidence, text margin, log token count, logo top similarity, logo margin, and
+  agreement between the streams). theta, b, the unknown score u and the temperature T are fitted
+  together on train by minimizing the NLL of the fused softmax plus an L2 penalty on theta.
+- **Alternatives:**
+  - A tiny MLP instead of a logistic model.
+  - A classifier trained to predict "which stream is right", used as w.
+  - Stacking: logistic regression on both score vectors, with no explicit w.
+- **Reason:**
+  - The brief asks for a small model that predicts w, with fused = w·text + (1−w)·logo, so w stays
+    visible and explainable on the dashboard.
+  - Fitting w through the fused likelihood needs no invented "right weight" label. Such a label is
+    undefined when both streams are right, both are wrong, or the item is unknown.
+  - A logistic model has 8 weights, which suits small field datasets. An MLP would overfit them and
+    its weights could not be read in the viva.
+  - The L2 penalty (strength chosen on val) shrinks the model towards a fixed weight, i.e. B3, when
+    the data cannot support more.
+
+## D058 · 2026-12-31 · Temperature re-chosen on val, and the fixed-weight switch for A3
+
+- **Decision:** After the fit on train, T is re-chosen on val (temperature scaling, 40 values from
+  0.005 to 2). The L2 strength is the one with the lowest val NLL after that. `fusion.mode: fixed`
+  replaces the learned weight with the B3 fixed weight, chosen on val. The evaluation harness runs
+  the learned fusion as configuration `F`, so A3 is the comparison of F with B3.
+- **Alternatives:** Keep the T fitted on train. Choose T on calib.
+- **Reason:** A model's own training images look easier than new ones, so the T fitted on train is
+  too small (over-confident), as the first dev-set runs showed (D054). D005 already reserves val
+  for the fusion temperature, and calib belongs only to the conformal threshold.

@@ -47,6 +47,9 @@ eval:
       description: B3 + softmax confidence threshold (chosen on val)
       text_weight: tune
       threshold: true
+    F:
+      description: per-instance fusion weight (Step 8, configs/fusion.yaml)
+      fusion: learned
 
   cache_dir: runs/eval_cache
   out_dir: runs/eval

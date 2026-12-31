@@ -49,6 +49,15 @@ def main_table(payload: dict) -> str:
     lines.append("Settings chosen on val:")
     for name, r in res.items():
         t = r["tuned"]
+        if t.get("fusion") == "learned":
+            lines.append(
+                f"  {name}: learned weight (L2 {t['l2']:g}), unknown score "
+                f"{t['unknown_score']:.2f}, temperature {t['temperature']:.3g}, mean text weight "
+                f"{t.get('mean_text_weight_eval', float('nan')):.2f} on these images"
+                + (f"  WARNING: {', '.join(t['at_grid_edge'])} at the end of its grid"
+                   if t.get("at_grid_edge") else "")
+            )  # fmt: skip
+            continue
         s = (f"  {name}: text weight {t['text_weight']:.1f}, unknown score "
              f"{t['unknown_score']:.2f}, temperature {t['temperature']:g}")  # fmt: skip
         if t.get("threshold") is not None:

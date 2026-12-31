@@ -108,7 +108,7 @@ def test_all_baselines_end_to_end(tmp_path):
     rows = make_rows()
     out = run(tmp_path, rows)
     res = out["results"]
-    assert list(res) == ["B1", "B2", "B3", "B4"]
+    assert list(res) == ["B1", "B2", "B3", "B4", "F"]
     assert out["label"] == "field_test" and "final" in out["note"]
 
     n_test = sum(r.split == Split.TEST for r in rows)
@@ -121,7 +121,7 @@ def test_all_baselines_end_to_end(tmp_path):
     assert "top1" in res["B3"]["ci"] and len(res["B3"]["per_seed"]) == 3
 
     log = [json.loads(line) for line in (tmp_path / "log.jsonl").read_text().splitlines()]
-    assert [r["extra"]["baseline"] for r in log] == ["B1", "B2", "B3", "B4"]
+    assert [r["extra"]["baseline"] for r in log] == ["B1", "B2", "B3", "B4", "F"]
     assert all(r["stage"] == "eval_baseline" and r["extra"]["split"] == "test" for r in log)
     assert all(r["dataset_version"] == "test-manifest-abc" for r in log)
 
@@ -194,6 +194,20 @@ def test_script_runs_and_reports(tmp_path):
     code, bad = run_script("evaluate.py", "--manifest", tmp_path / "missing.csv")
     assert code == 1 and "not found" in bad
 
+    code, out = run_script(
+        "fit_fusion.py", "--manifest", tmp_path / "manifest_split.csv",
+        "eval.use_detector=false", "text.enabled=false", "logo.enabled=false",
+        f"eval.cache_dir={cache}", f"paths.experiment_log={log}",
+        f"fusion.model={tmp_path / 'fusion.json'}", "fusion.l2_grid=[0.1,1.0]",
+    )  # fmt: skip
+    assert code == 0, out
+    assert "Chosen L2" in out and (tmp_path / "fusion.json").is_file()
+    run = json.loads(log.read_text().splitlines()[-1])
+    assert run["stage"] == "fusion" and run["kind"] == "train"
+    from plastisight.fusion.learned import LearnedFusion
+
+    assert LearnedFusion.load(tmp_path / "fusion.json").info["train_images"] > 0
+
 
 def test_also_whole_image_keeps_the_better_of_crop_and_photo():
     """A crop that cut the logo off: with also_whole the whole photo's scores are kept too."""
@@ -228,3 +242,39 @@ def test_also_whole_image_keeps_the_better_of_crop_and_photo():
     assert only_crop["logo_scores"] == {"pepsi": 0.2} and only_crop["text_scores"] == {}
     assert both["logo_scores"] == {"pepsi": 0.7} and both["text_scores"] == {"pepsi": 1.0}
     assert both["text_reliability"]["best_match_score"] == 1.0
+
+
+def test_trial_script_on_new_photos(tmp_path):
+    """--make-manifest, fill it in, run the trial with all three crop modes (fast stages)."""
+    import csv
+
+    from PIL import Image
+
+    folder = tmp_path / "trial"
+    (folder / "photos").mkdir(parents=True)
+    for i in range(3):
+        Image.new("RGB", (40, 40), (i * 50, 10, 10)).save(folder / "photos" / f"p{i}.jpg")
+    code, out = run_script("trial_photos.py", "--make-manifest", folder)
+    assert code == 0 and "3 photos" in out
+    code, out = run_script("trial_photos.py", folder / "manifest.csv")
+    assert code == 1  # brand and damage_level still empty
+
+    path = folder / "manifest.csv"
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    for r, brand in zip(rows, ["pepsi", "coca_cola", "unknown"], strict=True):
+        r["brand"], r["damage_level"] = brand, "1"
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    log = tmp_path / "log.jsonl"
+    code, out = run_script(
+        "trial_photos.py", path, "--out-dir", tmp_path / "out", "detector.backend=whole_image",
+        "text.enabled=false", "logo.enabled=false", f"eval.cache_dir={tmp_path / 'cache'}",
+        f"paths.experiment_log={log}", "logo.train.crops_csv=missing.csv",
+    )  # fmt: skip
+    assert code == 0, out
+    assert "Mode 'both'" in out and "Counts (photos, not scores)" in out
+    run = json.loads(log.read_text().splitlines()[-1])
+    assert run["stage"] == "field_trial" and set(run["metrics"]) == {"crop", "whole", "both"}
+    assert (tmp_path / "out" / "trial_manifest.json").is_file()

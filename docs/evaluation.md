@@ -12,6 +12,7 @@ fusion is compared against numbers that were fixed in advance.
 | B2 | logo only | fixed fusion with w = 0 | unknown score, temperature |
 | B3 | fixed global fusion weight | fused = w·text + (1−w)·logo, one w for every image | w, unknown score, temperature |
 | B4 | B3 + softmax threshold | accept when the top probability ≥ t, otherwise defer | as B3, plus t |
+| F | learned fusion (Step 8) | per-image weight from reliability signals (docs/fusion.md) | fitted on train; L2 strength and temperature on val |
 
 **Common score vector (D050).** Both streams are put on the same list of classes: the brands in
 `configs/brands.yaml` plus `unknown`. A brand a stream did not score gets 0. Scores are clipped to
@@ -98,3 +99,33 @@ Each baseline is logged as one run (stage `eval_baseline`) in `runs\experiments.
 **The dev set has 60 images, so the val part is about 9 images and the test part about 15.** That
 is enough to check that the harness works, but far too few for any conclusion. Dev-set numbers are
 never reported.
+
+## Trying a few new photos (before there are enough to split)
+
+`scripts/trial_photos.py` runs every photo in a folder through the detector and both streams, in
+three crop modes: `crop`, `whole` and `both` (D055). It prints one line per photo with each
+stream's top brand and score. It chooses no settings and reports no scores: with a handful of
+photos it is a check for wrong labels, missing brands or reference logos, crops that lose the
+logo, and streams that find nothing (D056).
+
+```
+:: 1. put the photos in data\field_trial\photos\ (any names), then make a manifest template
+python scripts\trial_photos.py --make-manifest data\field_trial
+
+:: 2. open data\field_trial\manifest.csv in Excel and fill in, for every row:
+::      brand         a name from configs\brands.yaml, or unknown
+::      damage_level  0 intact, 1 light, 2 moderate, 3 severe
+::      item_id       the same value for photos of the same physical item
+::      packaging_type  optional, e.g. bottle, wrapper, sachet
+::    Save as CSV (UTF-8).
+
+:: 3. run it
+python scripts\trial_photos.py data\field_trial\manifest.csv
+```
+
+A new brand first needs an entry in `configs\brands.yaml` (name, display_name, aliases for the
+OCR, parent_company). For the logo stream, it also needs a few reference logo images in
+`data\gallery\<name>\`, followed by `python scripts\build_gallery.py`. The trial warns when a
+labelled brand has no reference logos. It also warns when a brands.yaml brand has the same name as
+a LogoDet-3K brand the logo model was trained or tuned on, because its logo results are then
+optimistic.
