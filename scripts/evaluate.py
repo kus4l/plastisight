@@ -1,4 +1,4 @@
-"""Run the baselines B1-B4 through the evaluation harness (Step 7).
+"""Run the baselines B1-B4 and the learned fusion F through the evaluation harness (Step 7).
 
     python scripts\\evaluate.py                                  # dev set, all baselines
     python scripts\\evaluate.py --baselines B1,B3
@@ -52,7 +52,7 @@ def main() -> int:
         print(report(path))
         return 0
 
-    cfg = load_config("detector.yaml", "text.yaml", "logo.yaml", "eval.yaml",
+    cfg = load_config("detector.yaml", "text.yaml", "logo.yaml", "fusion.yaml", "eval.yaml",
                       overrides=args.overrides)  # fmt: skip
     catalog = load_brands(CONFIG_DIR / "brands.yaml")
     manifest = _abs(args.manifest)

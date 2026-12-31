@@ -746,3 +746,34 @@ new entry that refers to the old one.
   would be meaningless. But problems are cheapest to find now: labels, brand list, reference logos,
   the way the photos are taken, and crops. The photos keep no split, so they can join the full
   collection later and be split with it as usual.
+
+## D057 · 2026-12-31 · Per-instance weight: a logistic model fitted by the fused likelihood
+
+- **Decision:** w = sigmoid(theta · features + b) on seven standardized reliability signals (text
+  match score, OCR confidence, text margin, log token count, logo top similarity, logo margin, and
+  agreement between the streams). theta, b, the unknown score u and the temperature T are fitted
+  together on train by minimizing the NLL of the fused softmax plus an L2 penalty on theta.
+- **Alternatives:**
+  - A tiny MLP instead of a logistic model.
+  - A classifier trained to predict "which stream is right", used as w.
+  - Stacking: logistic regression on both score vectors, with no explicit w.
+- **Reason:**
+  - The brief asks for a small model that predicts w, with fused = w·text + (1−w)·logo, so w stays
+    visible and explainable on the dashboard.
+  - Fitting w through the fused likelihood needs no invented "right weight" label. Such a label is
+    undefined when both streams are right, both are wrong, or the item is unknown.
+  - A logistic model has 8 weights, which suits small field datasets. An MLP would overfit them and
+    its weights could not be read in the viva.
+  - The L2 penalty (strength chosen on val) shrinks the model towards a fixed weight, i.e. B3, when
+    the data cannot support more.
+
+## D058 · 2026-12-31 · Temperature re-chosen on val, and the fixed-weight switch for A3
+
+- **Decision:** After the fit on train, T is re-chosen on val (temperature scaling, 40 values from
+  0.005 to 2). The L2 strength is the one with the lowest val NLL after that. `fusion.mode: fixed`
+  replaces the learned weight with the B3 fixed weight, chosen on val. The evaluation harness runs
+  the learned fusion as configuration `F`, so A3 is the comparison of F with B3.
+- **Alternatives:** Keep the T fitted on train. Choose T on calib.
+- **Reason:** A model's own training images look easier than new ones, so the T fitted on train is
+  too small (over-confident), as the first dev-set runs showed (D054). D005 already reserves val
+  for the fusion temperature, and calib belongs only to the conformal threshold.

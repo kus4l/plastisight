@@ -1,0 +1,11 @@
+# Fusion module (Step 8). See src/plastisight/fusion/learned.py and decisions D057-D058.
+fusion:
+  # learned: a logistic model predicts the text weight w for each image from both streams'
+  #          reliability signals (fitted on train, L2 strength chosen on val).
+  # fixed:   one weight for every image, chosen on val (= baseline B3). Ablation A3 compares them.
+  mode: learned
+  # L2 penalty strengths tried; the one with the lowest val NLL is kept. Larger = closer to a
+  # fixed weight, which protects small training sets.
+  l2_grid: [0.001, 0.01, 0.1, 1.0, 10.0]
+  # Written by scripts/fit_fusion.py and loaded by the app (Step 10). Gitignored.
+  model: models/fusion/fusion.json

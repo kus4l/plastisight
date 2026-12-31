@@ -4,7 +4,8 @@
 ``run_evaluation`` directly with fake stages.
 
 Partition rules (data rule 5, D005):
-- settings are chosen only on val (``rows_for(rows, "tune")``);
+- settings are chosen only on val (``rows_for(rows, "tune")``); the learned fusion (Step 8) is
+  fitted on train (``rows_for(rows, "fit")``);
 - the measured partition is test (``rows_for(rows, "evaluate")``) or, for development, val itself
   (then the numbers are optimistic and labelled so);
 - calib and train are refused: calib belongs to the conformal gate alone;
@@ -110,7 +111,12 @@ def run_evaluation(
 
     detector, text_stream, logo_stream, describe = stages()
     cache = cache_dir / f"streams_{cache_key(cfg, dataset_version, describe)}.jsonl"
-    wanted = {r.image_id: r for r in tune_rows + eval_rows}
+    chosen = names or list(e["baselines"])
+    needs_fit = any(e["baselines"].get(n, {}).get("fusion") == "learned" for n in chosen)
+    fit_rows = rows_for(rows, "fit") if needs_fit else []
+    if needs_fit:
+        progress(f"Fitting the learned fusion on {len(fit_rows)} train images")
+    wanted = {r.image_id: r for r in fit_rows + tune_rows + eval_rows}
     records = collect(list(wanted.values()), load_image, detector, text_stream, logo_stream,
                       cache, progress, also_whole=e.get("also_whole_image", False))  # fmt: skip
     by_id = {r["image_id"]: r for r in records}
@@ -118,7 +124,9 @@ def run_evaluation(
     eval_rec = [by_id[r.image_id] for r in eval_rows]
 
     classes = class_list(brand_names)
-    results = evaluate_baselines(tune_rec, eval_rec, classes, e, names)
+    fit_rec = [by_id[r.image_id] for r in fit_rows]
+    ecfg = {**e, "fusion": cfg.get("fusion", {})}
+    results = evaluate_baselines(tune_rec, eval_rec, classes, ecfg, names, fit_records=fit_rec)
 
     sources = sorted({r.source.value for r in rows})
     label = label or f"{'_'.join(sources)}_{split}"

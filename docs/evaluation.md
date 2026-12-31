@@ -12,6 +12,7 @@ fusion is compared against numbers that were fixed in advance.
 | B2 | logo only | fixed fusion with w = 0 | unknown score, temperature |
 | B3 | fixed global fusion weight | fused = w·text + (1−w)·logo, one w for every image | w, unknown score, temperature |
 | B4 | B3 + softmax threshold | accept when the top probability ≥ t, otherwise defer | as B3, plus t |
+| F | learned fusion (Step 8) | per-image weight from reliability signals (docs/fusion.md) | fitted on train; L2 strength and temperature on val |
 
 **Common score vector (D050).** Both streams are put on the same list of classes: the brands in
 `configs/brands.yaml` plus `unknown`. A brand a stream did not score gets 0. Scores are clipped to

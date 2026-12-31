@@ -25,6 +25,7 @@ import numpy as np
 
 from plastisight.contracts import UNKNOWN
 from plastisight.eval import metrics as M
+from plastisight.fusion.learned import feature_matrix, fit_and_select
 from plastisight.fusion.scores import FixedWeightFusion, score_vector
 
 NOT_GIVEN = "not given"
@@ -40,6 +41,7 @@ class Arrays:
     items: list[str]
     damage: list[str]
     latency: dict[str, np.ndarray]
+    X: np.ndarray  # [N, F] reliability features (fusion/learned.py)
 
 
 def to_arrays(records: list[dict], classes: list[str]) -> Arrays:
@@ -53,7 +55,8 @@ def to_arrays(records: list[dict], classes: list[str]) -> Arrays:
     damage = [NOT_GIVEN if r["damage_level"] is None else str(r["damage_level"]) for r in records]
     stages = ("detector", "text", "logo")
     latency = {s: np.array([r["latency_ms"].get(s, 0.0) for r in records]) for s in stages}
-    return Arrays(y, text, logo, [r["item_id"] for r in records], damage, latency)
+    X = feature_matrix(records)
+    return Arrays(y, text, logo, [r["item_id"] for r in records], damage, latency, X)
 
 
 # ---------------------------------------------------------------- tuning (val partition only) --
@@ -134,14 +137,14 @@ def _scalar_metrics(y, probs, classes, bins, threshold) -> dict[str, float]:
     return m
 
 
-def measure(tuned: Tuned, ev: Arrays, classes: list[str], cfg: dict, seed: int) -> dict:
-    """All metrics of one tuned configuration on the eval images, with bootstrap CIs."""
+def measure(predict, threshold, ev: Arrays, classes: list[str], cfg: dict, seed: int) -> dict:
+    """All metrics of one configuration on the eval images, with bootstrap CIs.
+    ``predict(arrays)`` returns the probabilities; ``threshold`` is B4's (or None)."""
     bins = cfg["ece_bins"]
-    fusion = tuned.fusion()
     t0 = time.perf_counter()
-    probs = fusion.probs(ev.text, ev.logo)
+    probs = predict(ev)
     fusion_ms = (time.perf_counter() - t0) * 1000.0 / max(len(ev.y), 1)
-    overall = _scalar_metrics(ev.y, probs, classes, bins, tuned.threshold)
+    overall = _scalar_metrics(ev.y, probs, classes, bins, threshold)
 
     boot = cfg["bootstrap"]
     ci = {}
@@ -150,7 +153,7 @@ def measure(tuned: Tuned, ev: Arrays, classes: list[str], cfg: dict, seed: int) 
             continue
 
         def stat(idx, key=key):
-            return _scalar_metrics(ev.y[idx], probs[idx], classes, bins, tuned.threshold)[key]
+            return _scalar_metrics(ev.y[idx], probs[idx], classes, bins, threshold)[key]
 
         lo, hi = M.bootstrap_ci(stat, ev.items, boot["resamples"], seed, boot["level"])
         if not (math.isnan(lo) or math.isnan(hi)):
@@ -159,7 +162,7 @@ def measure(tuned: Tuned, ev: Arrays, classes: list[str], cfg: dict, seed: int) 
     by_damage = {}
     for level in sorted(set(ev.damage)):
         m = np.array([d == level for d in ev.damage])
-        by_damage[level] = _scalar_metrics(ev.y[m], probs[m], classes, bins, tuned.threshold)
+        by_damage[level] = _scalar_metrics(ev.y[m], probs[m], classes, bins, threshold)
 
     conf, correct = probs.max(axis=1), probs.argmax(axis=1) == ev.y
     cov, risk = M.risk_coverage(conf, correct)
@@ -173,6 +176,7 @@ def measure(tuned: Tuned, ev: Arrays, classes: list[str], cfg: dict, seed: int) 
         "fusion_ms": fusion_ms,
         "predictions": [classes[i] for i in probs.argmax(axis=1)],
         "confidence": conf.tolist(),
+        "probs": probs,
     }
 
 
@@ -185,6 +189,39 @@ def latency_summary(ev: Arrays) -> dict[str, dict[str, float]]:
         if len(v) and v.max() > 0:
             out[stage] = {"median": float(np.median(v)), "p90": float(np.percentile(v, 90))}
     return out
+
+
+def _tune_fixed(spec: dict, tune: Arrays, cfg: dict):
+    """B1-B4: grid search on val (above)."""
+    t = tune_baseline(spec, tune, cfg["tune"], cfg["alpha"])
+    f = t.fusion()
+    return (lambda a: f.probs(a.text, a.logo)), t.threshold, asdict(t)
+
+
+def _fit_learned(spec: dict, fit: Arrays | None, tune: Arrays, cfg: dict, seed: int):
+    """Per-instance weight model: fit on train, L2 strength chosen on val (fusion/learned.py).
+    ``fusion.mode: fixed`` in configs/fusion.yaml swaps it for the B3 fixed weight (ablation A3).
+    """
+    fcfg = cfg.get("fusion", {})
+    if fcfg.get("mode", "learned") == "fixed":
+        predict, _, tuned = _tune_fixed({"text_weight": "tune"}, tune, cfg)
+        return predict, None, {**tuned, "fusion": "fixed"}
+    if fit is None or not len(fit.y):
+        raise ValueError("the learned fusion needs train images to fit on")
+    model, table = fit_and_select(
+        (fit.X, fit.y, fit.text, fit.logo), (tune.X, tune.y, tune.text, tune.logo),
+        fcfg.get("l2_grid", [0.01, 0.1, 1.0]), seed,
+    )  # fmt: skip
+    tuned = {
+        "fusion": "learned", "l2": model.l2, "unknown_score": model.unknown_score,
+        "temperature": model.temperature, "val_nll": model.info["val_nll"],
+        "train_nll": model.info["train_nll"], "val_nll_by_l2": {str(k): v for k, v in
+                                                               table.items()},
+        "theta": dict(zip(model.features, model.theta, strict=True)), "bias": model.bias,
+        "_weights": model.weights,
+        "at_grid_edge": ["temperature"] if model.info.get("temperature_at_grid_edge") else [],
+    }  # fmt: skip
+    return (lambda a: model.probs(a.X, a.text, a.logo)), None, tuned
 
 
 def _mean_over_seeds(per_seed: list[dict]) -> dict:
@@ -206,15 +243,19 @@ def evaluate_baselines(
     classes: list[str],
     cfg: dict,
     names: list[str] | None = None,
+    fit_records: list[dict] | None = None,
 ) -> dict[str, dict]:
-    """Tune every baseline on ``tune_records`` and measure it on ``eval_records``, once per seed.
+    """Tune every configuration on ``tune_records`` and measure it on ``eval_records``, once per
+    seed. A configuration with ``fusion: learned`` (Step 8) is also fitted on ``fit_records``
+    (the train partition).
 
-    The B1-B4 settings come from a deterministic grid search, so all seeds give the same numbers
-    today; the seeds feed the bootstrap and, from Step 8, the learned fusion model (D053).
+    The B1-B4 settings come from a deterministic grid search, so all seeds give the same numbers;
+    the seeds change the learned fusion model's starting point and the bootstrap (D053).
     """
     from plastisight.seeds import set_seed
 
     tune, ev = to_arrays(tune_records, classes), to_arrays(eval_records, classes)
+    fit_arrays = to_arrays(fit_records, classes) if fit_records else None
     specs = cfg["baselines"]
     names = names or list(specs)
     unknown = [n for n in names if n not in specs]
@@ -226,9 +267,16 @@ def evaluate_baselines(
         per_seed = []
         for seed in cfg["seeds"]:
             set_seed(int(seed))
-            tuned = tune_baseline(spec, tune, cfg["tune"], cfg["alpha"])
-            res = measure(tuned, ev, classes, cfg, int(seed))
-            res["seed"], res["tuned"] = int(seed), asdict(tuned)
+            if spec.get("fusion") == "learned":
+                predict, threshold, tuned = _fit_learned(spec, fit_arrays, tune, cfg, int(seed))
+            else:
+                predict, threshold, tuned = _tune_fixed(spec, tune, cfg)
+            res = measure(predict, threshold, ev, classes, cfg, int(seed))
+            res.pop("probs")
+            weights = tuned.pop("_weights", None)
+            if weights is not None:  # mean per-image text weight on the measured images
+                tuned["mean_text_weight_eval"] = float(np.mean(weights(ev.X)))
+            res["seed"], res["tuned"] = int(seed), tuned
             per_seed.append(res)
         agg = _mean_over_seeds(per_seed)
         first = per_seed[0]

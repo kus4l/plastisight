@@ -108,7 +108,7 @@ def test_all_baselines_end_to_end(tmp_path):
     rows = make_rows()
     out = run(tmp_path, rows)
     res = out["results"]
-    assert list(res) == ["B1", "B2", "B3", "B4"]
+    assert list(res) == ["B1", "B2", "B3", "B4", "F"]
     assert out["label"] == "field_test" and "final" in out["note"]
 
     n_test = sum(r.split == Split.TEST for r in rows)
@@ -121,7 +121,7 @@ def test_all_baselines_end_to_end(tmp_path):
     assert "top1" in res["B3"]["ci"] and len(res["B3"]["per_seed"]) == 3
 
     log = [json.loads(line) for line in (tmp_path / "log.jsonl").read_text().splitlines()]
-    assert [r["extra"]["baseline"] for r in log] == ["B1", "B2", "B3", "B4"]
+    assert [r["extra"]["baseline"] for r in log] == ["B1", "B2", "B3", "B4", "F"]
     assert all(r["stage"] == "eval_baseline" and r["extra"]["split"] == "test" for r in log)
     assert all(r["dataset_version"] == "test-manifest-abc" for r in log)
 
@@ -193,6 +193,20 @@ def test_script_runs_and_reports(tmp_path):
     assert code == 0 and "Settings chosen on val" in again
     code, bad = run_script("evaluate.py", "--manifest", tmp_path / "missing.csv")
     assert code == 1 and "not found" in bad
+
+    code, out = run_script(
+        "fit_fusion.py", "--manifest", tmp_path / "manifest_split.csv",
+        "eval.use_detector=false", "text.enabled=false", "logo.enabled=false",
+        f"eval.cache_dir={cache}", f"paths.experiment_log={log}",
+        f"fusion.model={tmp_path / 'fusion.json'}", "fusion.l2_grid=[0.1,1.0]",
+    )  # fmt: skip
+    assert code == 0, out
+    assert "Chosen L2" in out and (tmp_path / "fusion.json").is_file()
+    run = json.loads(log.read_text().splitlines()[-1])
+    assert run["stage"] == "fusion" and run["kind"] == "train"
+    from plastisight.fusion.learned import LearnedFusion
+
+    assert LearnedFusion.load(tmp_path / "fusion.json").info["train_images"] > 0
 
 
 def test_also_whole_image_keeps_the_better_of_crop_and_photo():
